@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Calculadora de Costos · TOGOMA-CO</title>
+<title>Calculadora · TOGOMA-CO</title>
 <link id="fav" rel="icon" type="image/jpeg" href="data:,">
 <style>
 :root{
@@ -77,6 +77,11 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
 .dlgbox{padding:16px;max-height:calc(100vh - 48px);overflow-y:auto}
 .prodbar{background:var(--soft);border-radius:10px;padding:10px 12px;margin-bottom:12px}
 .prodbar .edit{margin:8px 0 0}
+#suite{display:flex;gap:2px;padding:8px 16px 0;margin-top:3px;background:var(--card);border-bottom:1px solid var(--line);overflow-x:auto}
+#suite a{display:flex;align-items:center;gap:6px;color:var(--muted);padding:9px 14px;text-decoration:none;border-bottom:3px solid transparent;white-space:nowrap;font-weight:500}
+#suite a svg{width:17px;height:17px}
+#suite a:hover{color:var(--ink)}
+#suite a.on{color:var(--ink);border-color:var(--red);font-weight:700}
 </style>
 </head>
 <body>
@@ -84,6 +89,7 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
   <img id="logo" alt="TOGOMA-CO · Dream designs, applicable solutions">
   <span>Calculadora de costos y precios<small id="sync" style="cursor:default">Datos guardados solo en este navegador</small></span>
 </header>
+<div id="suite"></div>
 <nav id="nav"></nav>
 <main id="app"></main>
 <dialog id="dlg"></dialog>
@@ -347,7 +353,7 @@ function askProducto(path) {
   const p = get(path.replace(/\.nombre$/, '')), el = p && document.getElementById('ask-' + p.id); if (!el) return;
   const nom = String(p.nombre || '').trim().toLowerCase();
   if (p.tipo === 'CP' || p.prod || !nom) { el.hidden = true; return; }
-  const ex = S.productos.find(x => x.nombre.trim().toLowerCase() === nom);
+  const ex = S.productos.find(x => num(x.peso) > 0 && x.nombre.trim().toLowerCase() === nom);
   el.hidden = false;
   el.innerHTML = ex
     ? `«${esc(p.nombre)}» ya está en tu catálogo de productos. <button class="sm" data-usarprod="${p.id}|${ex.id}">Usar sus datos</button> <button class="sm" data-hideask="${p.id}">Ahora no</button>`
@@ -549,7 +555,7 @@ function secCliente() {
 }
 function prodBar(p) {
   const pr = prodById(p.prod);
-  const opts = '<option value="">— Producto manual —</option>' + S.productos.slice().sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
+  const opts = '<option value="">— Producto manual —</option>' + S.productos.filter(x => (num(x.peso) > 0 && x.activo !== false) || String(x.id) === String(p.prod)).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
     .map(x => `<option value="${x.id}"${String(x.id) === String(p.prod) ? ' selected' : ''}>${esc(x.nombre)}</option>`).join('') + '<option value="__new__">➕ Producto nuevo (dar de alta)…</option>';
   const info = !p.prod ? '' : pr
     ? `Datos tomados del producto «${esc(pr.nombre)}»: ${pr.peso} g y ${pr.h} h ${pr.m} min por pieza${medidasTxt(pr) ? ` · medidas ${medidasTxt(pr)}` : ''}${pr.precio !== '' ? ` · precio ${money(num(pr.precio))}` : ''}. Al cambiar las piezas se recalculan el tiempo y los gramos. <button class="sm" data-reapply="${p.id}">Volver a cargar sus datos</button>`
@@ -619,7 +625,7 @@ function formProd() {
   </table></div>`
     : '<p class="hint">Todavía no hay productos. Agrega el primero arriba, o dalo de alta desde la cotización.</p>';
   return `<div class="card"><h2>${ed ? 'Editar producto' : 'Agregar producto'}</h2>
-    <p class="hint">Captura lo que lleva UNA pieza: material, peso y tiempo de impresión. En la cotización, al elegir el producto se llenan solos el material, los gramos, el tiempo y el precio.</p>
+    <p class="hint">Este catálogo es el mismo del módulo <b>Inventario</b> de la intranet (aquí ves y completas la ficha de impresión). Captura lo que lleva UNA pieza: material, peso y tiempo de impresión. En la cotización, al elegir el producto se llenan solos el material, los gramos, el tiempo y el precio.</p>
     ${camposProd('prod')}
     <div class="actions"><button class="pri" id="prodsave">${ed ? 'Guardar cambios' : 'Guardar producto'}</button>${ed ? '<button class="sm" id="prodcancel">Cancelar</button>' : ''}</div></div>
   <div class="card"><h2>Catálogo de productos</h2>${tabla}
@@ -1266,6 +1272,22 @@ function pdfInterno(x, fol, fecha) {
   download(p.blob(), `Desglose-interno-${fol}.pdf`);
 }
 document.getElementById('dlg').addEventListener('close', () => { modal = null; S.pd = { ...structuredClone(PROD0) }; save(); });
+/* ---------- navegación entre los módulos de la intranet ---------- */
+(function () {
+  const ic = { inicio: '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/>', calculadora: '<rect x="5" y="3" width="14" height="18" rx="2"/><rect x="8" y="6" width="8" height="3"/><path d="M8 13h2M14 13h2M8 17h2M14 17h2"/>',
+    compras: '<path d="M3 4h2l2.4 11h10.2L20 8H6.2"/><circle cx="9" cy="19" r="1.5"/><circle cx="17" cy="19" r="1.5"/>', ventas: '<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M8.5 8h7M8.5 12h7"/>',
+    inventario: '<path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>' };
+  const mods = [['inicio', 'Inicio'], ['calculadora', 'Calculadora'], ['compras', 'Compras'], ['ventas', 'Ventas'], ['inventario', 'Inventario']];
+  const archivos = { inicio: 'Inicio.html', calculadora: 'Calculadora.html', compras: 'Compras.html', ventas: 'Ventas.html', inventario: 'Inventario.html' };
+  const nav = document.getElementById('suite');
+  nav.innerHTML = mods.map(([k, t]) => `<a data-mod="${k}" href="#" class="${k === 'calculadora' ? 'on' : ''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ic[k]}</svg>${t}</a>`).join('');
+  nav.addEventListener('click', async e => {
+    const a = e.target.closest('a[data-mod]'); if (!a || a.target === '_top') return;
+    e.preventDefault();
+    try { if (!REMOTE) { location.href = archivos[a.dataset.mod]; return; } window.top.location.href = (await srv('suite_url')) + (a.dataset.mod === 'inicio' ? '' : '?m=' + a.dataset.mod); } catch (err) { alert(err.message); }
+  });
+  if (REMOTE) srv('suite_url').then(b => nav.querySelectorAll('a').forEach(a => { a.href = b + (a.dataset.mod === 'inicio' ? '' : '?m=' + a.dataset.mod); a.target = '_top'; })).catch(() => {});
+})();
 document.getElementById('sync').addEventListener('click', () => { if (sync.st === 'error') boot(); });
 render();
 if (REMOTE) boot();

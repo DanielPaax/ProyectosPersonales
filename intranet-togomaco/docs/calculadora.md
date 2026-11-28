@@ -2,17 +2,19 @@
 
 Calculadora para impresión 3D y carpintería: costos, precio con margen, cotizaciones guardadas y PDF para el cliente y de desglose interno.
 
+> Este documento describe el módulo **Calculadora** de la intranet TOGOMA-CO. La instalación de toda la suite está en el [README principal](../README.md).
+
 ## Archivos
 
-| Archivo | Qué es |
+| Archivo (en `apps-script/`) | Qué es |
 |---|---|
-| `index.html` | La calculadora completa (una sola página, sin dependencias). |
-| `Code.gs` | Script de Google Apps Script que guarda cotizaciones, tarifas y el inventario en un Google Sheet. |
+| `Calculadora.html` | La calculadora completa (una sola página, sin dependencias). |
+| `Calculadora.gs` | Funciones de Apps Script que guardan cotizaciones, tarifas, materiales y clientes en el Sheet. |
 
-`index.html` funciona de dos maneras:
+`Calculadora.html` funciona de dos maneras:
 
-- **Suelto** (doble clic en el archivo): guarda en el navegador. Sirve para una sola persona y un solo equipo.
-- **Dentro de Apps Script**: guarda en Google Sheets, compartido con el equipo. Detecta solo en cuál está.
+- **Suelto** (doble clic en el archivo): guarda en el navegador. Sirve para una sola persona y un solo equipo; en este modo los catálogos son solo de ese navegador.
+- **Dentro de la intranet (Apps Script)**: guarda en Google Sheets, compartido con el equipo y con los demás módulos. Detecta solo en cuál está.
 
 ## Inventario de materiales
 
@@ -48,7 +50,9 @@ A la derecha ves el total (con IVA), la lista de productos con su precio, el cos
 
 Al reabrir una cotización guardada, todo se recalcula con tus tarifas e inventario de ese momento; si el total cambió, se te avisa.
 
-## Catálogo de productos
+## Catálogo de productos (compartido con Inventario)
+
+Los productos viven en la hoja **Productos**, que administra el módulo **Inventario** (código, tipo, existencias, precio…). La calculadora usa de ahí solo los que tienen **ficha de impresión** (peso por pieza) y completa esa ficha. Un producto dado de alta desde la ventana emergente de la calculadora aparece en Inventario con código y existencia 0, y editarlo aquí no borra sus datos de Inventario.
 
 La pestaña **Productos** guarda lo que lleva **una pieza** de cada producto que haces: nombre, material (del inventario, o escrito a mano con su costo por kg), peso en gramos, tiempo de impresión (horas y minutos), **medidas en cm (largo, ancho y alto)**, precio de venta opcional y notas.
 
@@ -62,24 +66,15 @@ En la **Cotización**, cada partida de impresión 3D tiene una lista **Producto 
 
 Con Google Sheets el catálogo vive en la hoja **Productos** (también puedes escribir filas directo ahí; si el material coincide con el nombre de uno del inventario, se enlaza solo). Borrar un producto del catálogo no cambia las cotizaciones ni las partidas ya capturadas.
 
-## Catálogo de clientes
+## Catálogo de clientes (compartido con Ventas)
+
+Es el mismo catálogo que usa el módulo **Ventas**.
 
 La pestaña **Clientes** permite agregar, modificar y eliminar clientes (nombre, RFC, dirección y datos de cuenta). Con Google Sheets vive en la hoja **Clientes**, y también puedes escribir filas directo en el Sheet. Borrar un cliente del catálogo no cambia las cotizaciones ya guardadas.
 
 ## Instalación con Google Sheets
 
-1. Crea un Google Sheet **nuevo** (por ejemplo «Cotizaciones TOGOMA-CO») y abre **Extensiones → Apps Script**. Usa un Sheet aparte de otros proyectos, porque `Code.gs` define `doGet` y `onOpen`.
-2. Reemplaza el contenido de `Código.gs` con el de **Code.gs**.
-3. Crea un archivo HTML (**+ → HTML**) llamado exactamente `Calculadora` y pega el contenido completo de **index.html**.
-4. Guarda y recarga el Sheet. Aparece el menú **🧮 Calculadora**. Corre **Preparar hojas** y autoriza el script la primera vez.
-5. **Implementar → Nueva implementación → Aplicación web**:
-   - *Ejecutar como*: **Usuario que accede a la aplicación web**.
-   - *Quién tiene acceso*: **Cualquier usuario con cuenta de Google** (o solo tu dominio, si usas Workspace).
-6. Comparte el Sheet (con permiso de **Editor**) con las personas que usarán la calculadora, y pásales el link de la aplicación web. Cada persona autoriza el script la primera vez.
-
-Quien no tenga acceso al Sheet no puede ver ni guardar nada: los costos y márgenes quedan protegidos por los permisos del Sheet.
-
-Cuando cambies `index.html` o `Code.gs`, vuelve a pegarlos (`Calculadora` y `Código.gs`), corre **🧮 Calculadora → Preparar hojas** (crea las hojas `Materiales`, `Clientes` y `Productos` si faltan) y publica una **nueva versión** de la implementación (Implementar → Administrar implementaciones → editar → Versión nueva).
+Se instala junto con el resto de la intranet: sigue los pasos del [README principal](../README.md). Los productos y los clientes ya no son exclusivos de la calculadora: son el catálogo de **Inventario** y el de **Clientes** de toda la intranet.
 
 ## Qué se guarda y dónde
 

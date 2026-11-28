@@ -1,18 +1,15 @@
 /**
- * Calculadora de costos TOGOMA-CO · Google Sheets + Apps Script
+ * Calculadora.gs · módulo Calculadora de costos y precios de la intranet TOGOMA-CO.
  *
- * Guarda las cotizaciones y la configuración (tarifas) en el Sheet al que está ligado
- * el script, para que todo el equipo trabaje sobre los mismos datos.
- * La página es Calculadora.html (el mismo contenido de index.html).
+ * Guarda las cotizaciones y las tarifas en el Sheet, y comparte con el resto de la intranet los catálogos de
+ * clientes y de productos. Las utilidades (bloqueos, folios, motor de hojas) están en Comun.gs.
  *
- * Hojas (se crean solas):
- *   Cotizaciones  una fila por cotización. Las columnas de la A a la N son para leer y filtrar;
- *                 la cotización completa vive en la columna "Datos" (oculta). Solo la columna
- *                 Estado se puede cambiar a mano en el Sheet.
- *   Materiales    catálogo / inventario de materiales (se edita desde la calculadora o a mano en el Sheet).
- *   Clientes      catálogo de clientes (nombre, RFC, dirección, datos de cuenta).
- *   Productos     catálogo de productos (material, peso y tiempo de impresión por pieza, precio).
- *   Config        tarifas compartidas y contador de folios.
+ * Hojas de este módulo:
+ *   Cotizaciones  una fila por cotización (la cotización completa vive en la columna «Datos», oculta).
+ *   Materiales    inventario de materiales con su costo (alimenta los cálculos de la calculadora).
+ *   Clientes      catálogo de clientes (también lo usa el módulo Ventas).
+ *   Productos     catálogo de productos de toda la intranet (lo administra el módulo Inventario).
+ *   Config        tarifas compartidas y contadores de folios.
  */
 
 const CC_HOJA_COT = 'Cotizaciones';
@@ -24,55 +21,11 @@ const CC_AREAS = ['Ambos', '3D', 'Carpintería'];
 const CC_HOJA_CLI = 'Clientes';
 const CC_CLI_ENC = ['Nombre', 'RFC', 'Dirección', 'Datos de cuenta', 'ID', 'Actualizado'];
 const CC_CCOL = { ID: 5 };
-const CC_HOJA_PROD = 'Productos';
-const CC_PROD_ENC = ['Producto', 'Material', 'Peso por pieza (g)', 'Horas de impresión', 'Minutos', 'Precio de venta', 'Notas',
-  'Costo por kg (si el material no está en inventario)', 'ID', 'ID material', 'Actualizado', 'Largo (cm)', 'Ancho (cm)', 'Alto (cm)'];
-const CC_PCOL = { ID: 9, MAT: 10 };
 const CC_ENCABEZADO = ['Folio', 'Fecha', 'Actualizada', 'Cliente', 'Trabajo', 'Tipo', 'Piezas', 'Costo',
   'Total sin IVA', 'Utilidad', 'Margen', 'Estado', 'Creó', 'Modificó', 'ID', 'Rev', 'Datos (no editar)'];
 const CC_COL = { ESTADO: 12, ID: 15, REV: 16, JSON: 17 };
 const CC_ESTADOS = ['Borrador', 'Enviada', 'Aceptada', 'Rechazada'];
 const CC_MAX_JSON = 45000; // una celda de Sheets admite 50,000 caracteres
-
-/* ---------- menú y página ---------- */
-
-function onOpen() {
-  SpreadsheetApp.getUi().createMenu('🧮 Calculadora')
-    .addItem('Abrir calculadora', 'abrirCalculadora')
-    .addItem('Preparar hojas', 'prepararHojas')
-    .addToUi();
-}
-
-// Nombres aceptados para el archivo HTML (por si al crearlo se escribió con extensión o con otro nombre)
-const CC_NOMBRES_HTML = ['Calculadora', 'Calculadora.html', 'calculadora', 'index', 'Index', 'index.html'];
-
-function htmlCalculadora_() {
-  for (let i = 0; i < CC_NOMBRES_HTML.length; i++) {
-    try { return HtmlService.createHtmlOutputFromFile(CC_NOMBRES_HTML[i]); } catch (e) { /* probar el siguiente nombre */ }
-  }
-  throw new Error('Falta el archivo HTML de la calculadora. En el editor de Apps Script: «+» → HTML, ponle el nombre Calculadora '
-    + '(sin escribir .html) y pega ahí todo el contenido de index.html. Luego guarda y publica una versión nueva.');
-}
-
-function doGet() {
-  return htmlCalculadora_()
-    .setTitle('Calculadora de costos · TOGOMA-CO')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
-    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
-}
-
-function abrirCalculadora() {
-  const url = ScriptApp.getService().getUrl();
-  const html = url
-    ? '<p>Abre la calculadora aquí:</p><p><a href="' + url + '" target="_blank">' + url + '</a></p>'
-    : '<p>Todavía no está publicada. En el editor: <b>Implementar → Nueva implementación → Aplicación web</b>.</p>';
-  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(html).setWidth(520).setHeight(140), 'Calculadora de costos');
-}
-
-function prepararHojas() {
-  hojaCot_(); hojaCfg_(); hojaMat_(); hojaCli_(); hojaProd_();
-  SpreadsheetApp.getActive().toast('Hojas listas', 'Calculadora');
-}
 
 /* ---------- funciones que llama la página (google.script.run) ---------- */
 
@@ -81,45 +34,25 @@ function cc_cargar() {
   let cfg = null;
   try { cfg = kv.cfg ? JSON.parse(kv.cfg) : null; } catch (e) { cfg = null; }
   const quotes = leerCotizaciones_().sort(function (a, b) { return (b.id || 0) - (a.id || 0); });
-  return { user: usuario_(), cfg: cfg, quotes: quotes, folioN: Number(kv.folioN) || 0, mats: leerMateriales_(), clientes: leerClientes_(), productos: leerProductos_() };
+  return { user: usuario_(), cfg: cfg, quotes: quotes, folioN: Number(kv.folioN) || 0, mats: leerMateriales_(), clientes: leerClientes_(), productos: leer_('productos') };
 }
 
-/* ---------- catálogo de productos ---------- */
+/* ---------- catálogo de productos (compartido con el módulo Inventario) ---------- */
 
-function cc_productos() { return leerProductos_(); }
+function cc_productos() { return leer_('productos'); }
 
 function cc_guardarProducto(p) {
-  validarProd_(p);
-  return conBloqueo_(function () {
-    const sh = hojaProd_();
-    const id = p.id || Date.now() * 1000;
-    const fila = buscarFila_(sh, id, CC_PCOL.ID) || (sh.getLastRow() + 1);
-    escribirProd_(sh, fila, p, id);
-    return prodDeFila_(sh.getRange(fila, 1, 1, CC_PROD_ENC.length).getValues()[0]);
-  });
+  return conBloqueo_(function () { return guardarEnt_('productos', p); });
 }
 
 function cc_eliminarProducto(id) {
-  return conBloqueo_(function () {
-    const sh = hojaProd_(), fila = buscarFila_(sh, id, CC_PCOL.ID);
-    if (fila) sh.deleteRow(fila);
-    return true;
-  });
+  return conBloqueo_(function () { return invEliminarProducto_(id); });
 }
 
 /** Alta masiva (productos que estaban solo en un navegador). Conserva sus ID. */
 function cc_importarProductos(lista) {
   if (!Array.isArray(lista)) throw new Error('Datos no válidos');
-  lista.forEach(validarProd_);
-  return conBloqueo_(function () {
-    const sh = hojaProd_(), out = [];
-    lista.forEach(function (p, i) {
-      const fila = sh.getLastRow() + 1;
-      escribirProd_(sh, fila, p, p.id || Date.now() * 1000 + i);
-      out.push(prodDeFila_(sh.getRange(fila, 1, 1, CC_PROD_ENC.length).getValues()[0]));
-    });
-    return out;
-  });
+  return conBloqueo_(function () { return lista.map(function (p) { return guardarEnt_('productos', p); }); });
 }
 
 /* ---------- catálogo de clientes ---------- */
@@ -304,30 +237,6 @@ function hojaMat_() {
   return sh;
 }
 
-function hojaProd_() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let sh = ss.getSheetByName(CC_HOJA_PROD);
-  if (sh) { // hojas creadas antes de que existieran las medidas: se agregan al final sin mover nada
-    if (!sh.getRange(1, 12).getValue()) {
-      sh.getRange(1, 12, 1, 3).setValues([['Largo (cm)', 'Ancho (cm)', 'Alto (cm)']]).setFontWeight('bold').setBackground('#316966').setFontColor('#ffffff');
-      sh.getRange('L:N').setNumberFormat('#,##0.##');
-    }
-    return sh;
-  }
-  sh = ss.insertSheet(CC_HOJA_PROD);
-  sh.getRange(1, 1, 1, CC_PROD_ENC.length).setValues([CC_PROD_ENC])
-    .setFontWeight('bold').setBackground('#316966').setFontColor('#ffffff');
-  sh.setFrozenRows(1);
-  sh.getRange('C:E').setNumberFormat('#,##0.##');
-  sh.getRange('F:F').setNumberFormat('#,##0.00');
-  sh.getRange('I:I').setNumberFormat('0');
-  sh.getRange('J:J').setNumberFormat('0');
-  sh.getRange('K:K').setNumberFormat('@');
-  sh.getRange('L:N').setNumberFormat('#,##0.##');
-  sh.hideColumns(CC_PCOL.ID, 2);
-  return sh;
-}
-
 function hojaCli_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let sh = ss.getSheetByName(CC_HOJA_CLI);
@@ -340,30 +249,6 @@ function hojaCli_() {
   sh.getRange('F:F').setNumberFormat('@');
   sh.hideColumns(CC_CCOL.ID, 1);
   return sh;
-}
-
-function hojaCfg_() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let sh = ss.getSheetByName(CC_HOJA_CFG);
-  if (sh) return sh;
-  sh = ss.insertSheet(CC_HOJA_CFG);
-  sh.getRange(1, 1, 1, 2).setValues([['Clave', 'Valor']]).setFontWeight('bold');
-  sh.getRange('B:B').setNumberFormat('@');
-  return sh;
-}
-
-function leerKv_() {
-  const o = {};
-  hojaCfg_().getDataRange().getValues().forEach(function (r) { if (r[0]) o[r[0]] = r[1]; });
-  return o;
-}
-
-function guardarKv_(clave, valor) {
-  const sh = hojaCfg_(), v = sh.getDataRange().getValues();
-  for (let i = 0; i < v.length; i++) {
-    if (v[i][0] === clave) { sh.getRange(i + 1, 2).setValue(valor); return; }
-  }
-  sh.appendRow([clave, valor]);
 }
 
 function siguienteFolio_() {
@@ -386,14 +271,6 @@ function leerCotizaciones_() {
   return out;
 }
 
-function buscarFila_(sh, id, col) {
-  const n = sh.getLastRow();
-  if (n < 2) return 0;
-  const ids = sh.getRange(2, col || CC_COL.ID, n - 1, 1).getValues();
-  for (let i = 0; i < ids.length; i++) if (String(ids[i][0]) === String(id)) return i + 2;
-  return 0;
-}
-
 function escribirFila_(sh, fila, q) {
   const txt = JSON.stringify(q);
   if (txt.length > CC_MAX_JSON) throw new Error('La cotización es demasiado grande para guardarse.');
@@ -402,49 +279,6 @@ function escribirFila_(sh, fila, q) {
     q.folio, q.fecha, q.actualizada || '', q.cliente || '', q.nombre || '', q.tipo || '', n(q.qty), n(q.costo),
     n(q.total), n(q.utilidad), n(q.margen), q.estado || 'Borrador', q.creo || '', q.modifico || '', q.id, n(q.rev), txt
   ]]);
-}
-
-function leerProductos_() {
-  const sh = hojaProd_(), n = sh.getLastRow();
-  if (n < 2) return [];
-  let v = sh.getRange(2, 1, n - 1, CC_PROD_ENC.length).getValues();
-  const falta = function (r) { return String(r[0]).trim() && !r[CC_PCOL.ID - 1]; };
-  if (v.some(falta)) { // filas escritas a mano en el Sheet: les damos ID
-    conBloqueo_(function () {
-      const hoy = hoy_();
-      v = sh.getRange(2, 1, n - 1, CC_PROD_ENC.length).getValues();
-      v.forEach(function (r, i) {
-        if (!falta(r)) return;
-        sh.getRange(i + 2, CC_PCOL.ID).setValue(Date.now() * 1000 + i);
-        sh.getRange(i + 2, 11).setValue(hoy);
-      });
-    });
-    v = sh.getRange(2, 1, n - 1, CC_PROD_ENC.length).getValues();
-  }
-  return v.filter(function (r) { return String(r[0]).trim(); }).map(prodDeFila_);
-}
-
-function prodDeFila_(r) {
-  const num = function (x) { return x === '' || x == null ? '' : (isFinite(Number(x)) ? Number(x) : ''); };
-  return { id: r[CC_PCOL.ID - 1], nombre: String(r[0]).trim(), material: String(r[1] || '').trim(), peso: num(r[2]) || 0, h: num(r[3]) || 0,
-    m: num(r[4]) || 0, precio: num(r[5]), notas: String(r[6] || '').trim(), c: num(r[7]), mat: r[CC_PCOL.MAT - 1] || '',
-    actualizado: String(r[10] || ''), largo: num(r[11]), ancho: num(r[12]), alto: num(r[13]) };
-}
-
-function escribirProd_(sh, fila, p, id) {
-  const op = function (x) { return x === '' || x == null ? '' : Number(x); };
-  sh.getRange(fila, 1, 1, CC_PROD_ENC.length).setValues([[
-    String(p.nombre).trim(), String(p.material || '').trim(), Number(p.peso) || 0, Number(p.h) || 0, Number(p.m) || 0, op(p.precio),
-    String(p.notas || '').trim(), op(p.c), id, p.mat || '', hoy_(), op(p.largo), op(p.ancho), op(p.alto)
-  ]]);
-}
-
-function validarProd_(p) {
-  if (!p || typeof p !== 'object') throw new Error('Producto no válido');
-  if (!String(p.nombre || '').trim() || String(p.nombre).length > 150) throw new Error('Escribe el nombre del producto.');
-  ['peso', 'h', 'm', 'largo', 'ancho', 'alto'].forEach(function (k) {
-    if (p[k] !== '' && p[k] != null && (!isFinite(Number(p[k])) || Number(p[k]) < 0)) throw new Error('El valor de «' + k + '» no es válido.');
-  });
 }
 
 function leerClientes_() {
@@ -536,14 +370,3 @@ function validar_(q) {
   if (JSON.stringify(q).length > CC_MAX_JSON) throw new Error('La cotización es demasiado grande para guardarse.');
 }
 
-function conBloqueo_(fn) {
-  const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try { return fn(); } finally { lock.releaseLock(); }
-}
-
-function hoy_() { return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd'); }
-
-function usuario_() {
-  try { return String(Session.getActiveUser().getEmail() || ''); } catch (e) { return ''; }
-}

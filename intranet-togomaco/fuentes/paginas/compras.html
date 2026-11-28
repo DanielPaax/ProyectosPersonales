@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Compras · TOGOMA-CO</title>
+<style>
+@@CSS@@
+</style>
+</head>
+<body>
+<header id="cab" class="cab"></header>
+<nav id="suite" class="suite"></nav>
+<main id="app" class="wrap"></main>
+<script>
+@@COMUN@@
+</script>
+<script>
+iniciarPagina('compras', 'Compras · proveedores y artículos');
+
+const PAGOS = ['Efectivo', 'Transferencia', 'Tarjeta', 'Crédito', 'Cheque'];
+let D = { proveedores: [], articulos: [], compras: [], productos: [] };
+let tab = 'registrar', C = nuevaCompra(), editP = null, editA = null;
+
+function nuevaCompra() {
+  return { id: null, folio: '', fecha: hoy(), proveedorId: '', factura: '', formaPago: 'Transferencia', estadoPago: 'Pendiente', recibida: true, notas: '', lineas: [{ art: '', cant: 1, costo: '', iva: '' }] };
+}
+const prov = id => D.proveedores.find(p => String(p.id) === String(id));
+const art = id => D.articulos.find(a => String(a.id) === String(id));
+const prodDe = id => D.productos.find(p => String(p.id) === String(id));
+const artTxt = (a, conProv) => `${a.articulo}${a.variante ? ' · ' + a.variante : ''} — ${fq(a.presentacion)} ${a.unidad}${a.descPres ? ' (' + a.descPres + ')' : ''}${conProv ? ' · ' + a.proveedor : ''}`;
+
+async function cargar() {
+  setEstado('cargando');
+  try {
+    const d = await srv('com_cargar');
+    D = { proveedores: d.proveedores, articulos: d.articulos, compras: d.compras, productos: d.productos }; usuario = d.usuario; setEstado('ok');
+  } catch (e) { setEstado(REMOTE ? 'error' : 'local', e.message); }
+  render();
+}
+
+function render() {
+  const tabs = [['registrar', C.id ? 'Editar compra' : 'Registrar compra'], ['historial', 'Historial'], ['articulos', 'Artículos'], ['proveedores', 'Proveedores']];
+  document.getElementById('app').innerHTML = `<div class="tabs">${tabs.map(([k, t]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${t}</button>`).join('')}</div>
+    <div id="cuerpo"></div>${pie()}`;
+  ({ registrar: pintaRegistrar, historial: pintaHistorial, articulos: pintaArticulos, proveedores: pintaProveedores })[tab]();
+}
+
+/* ---------- formularios de artículo y proveedor (sirven en la pestaña y en la ventana emergente) ---------- */
+function formArticulo(p, a) {
+  const provs = D.proveedores.filter(x => x.activo !== false || String(x.id) === String(a.proveedorId)).sort(por('nombre'));
+  const prods = D.productos.filter(x => x.tipo !== 'Servicio' && (x.activo !== false || String(x.id) === String(a.productoId))).sort(por('nombre'));
+  const cats = [...new Set(D.articulos.map(x => x.categoria).filter(Boolean))].sort();
+  return `<div class="grid">
+    ${campo('Artículo *', p + 'articulo', { valor: a.articulo, ph: 'Ej. PLA, Triplay 18 mm, Bolsa 20×30' })}
+    ${campo('Variante', p + 'variante', { valor: a.variante, ph: 'Color, medida, calibre…' })}
+    ${campo('Proveedor *', p + 'prov', { tipo: 'select', opts: provs.map(x => ({ v: x.id, t: x.nombre })), vacio: 'Elige…', valor: a.proveedorId })}
+    ${campo('Marca', p + 'marca', { valor: a.marca })}
+    ${campo('Presentación (cantidad que trae) *', p + 'pres', { tipo: 'number', valor: a.presentacion, ph: 'Ej. 1000' })}
+    ${campo('Unidad *', p + 'unidad', { valor: a.unidad, list: 'dl_uni', ph: 'g, kg, hoja, pza…' })}
+    ${campo('Descripción de la presentación', p + 'desc', { valor: a.descPres, ph: 'Bobina 1 kg, caja con 100…' })}
+    ${campo('Código del proveedor', p + 'cod', { valor: a.codigoProv })}
+    ${campo('Costo por presentación', p + 'costo', { tipo: 'number', valor: a.costo })}
+    ${campo('IVA %', p + 'iva', { tipo: 'number', valor: a.iva === '' || a.iva == null ? 16 : a.iva })}
+    ${campo('Categoría', p + 'cat', { valor: a.categoria, list: 'dl_cat' })}
+    ${campo('Producto de Inventario (opcional)', p + 'prod', { tipo: 'select', opts: prods.map(x => ({ v: x.id, t: x.codigo + ' · ' + x.nombre + ' (' + x.unidad + ')' })), vacio: 'Sin enlace', valor: a.productoId })}
+    ${campo('Activo', p + 'activo', { tipo: 'select', opts: ['Sí', 'No'], valor: a.activo === false ? 'No' : 'Sí' })}</div>
+    <p class="mut" id="${p}info" style="margin:8px 0 0"></p>
+    <datalist id="dl_uni"><option>pza</option><option>g</option><option>kg</option><option>m</option><option>l</option><option>hoja</option><option>caja</option><option>paquete</option></datalist>
+    <datalist id="dl_cat">${cats.map(c => `<option>${esc(c)}</option>`).join('')}</datalist>`;
+}
+function infoArticulo(p) {
+  const el = document.getElementById(p + 'info'); if (!el) return;
+  const pres = num(v(p + 'pres')), costo = num(v(p + 'costo')), pr = prodDe(v(p + 'prod'));
+  let t = pres > 0 ? `Costo por unidad: <b>${money(costo / pres).replace(/0+$/, '')}</b> por ${esc(v(p + 'unidad') || 'unidad')}.` : '';
+  if (pr) t += ` Cada presentación comprada suma ${fq(pres)} ${esc(v(p + 'unidad'))} al inventario de «${esc(pr.nombre)}»${norm(pr.unidad) !== norm(v(p + 'unidad')) ? ` <span class="badge warn">la unidad del producto es «${esc(pr.unidad)}»</span>` : ''}.`;
+  el.innerHTML = t;
+}
+function leerArticulo(p, id) {
+  return { id: id || undefined, articulo: v(p + 'articulo').trim(), variante: v(p + 'variante').trim(), proveedorId: v(p + 'prov'), marca: v(p + 'marca').trim(),
+    presentacion: v(p + 'pres') === '' ? '' : num(v(p + 'pres')), unidad: v(p + 'unidad').trim(), descPres: v(p + 'desc').trim(), codigoProv: v(p + 'cod').trim(),
+    costo: v(p + 'costo') === '' ? 0 : num(v(p + 'costo')), iva: v(p + 'iva') === '' ? 16 : num(v(p + 'iva')), categoria: v(p + 'cat').trim(),
+    productoId: v(p + 'prod'), activo: v(p + 'activo') === 'Sí' };
+}
+function formProveedor(p, x) {
+  return `<div class="grid">${campo('Nombre o razón social *', p + 'nombre', { valor: x.nombre })}${campo('RFC', p + 'rfc', { valor: x.rfc })}${campo('Contacto', p + 'contacto', { valor: x.contacto })}
+    ${campo('Teléfono', p + 'tel', { valor: x.tel })}${campo('Correo', p + 'correo', { valor: x.correo })}${campo('Condiciones de pago', p + 'cond', { valor: x.condiciones, ph: 'Contado, 15 días…' })}
+    ${campo('Activo', p + 'activo', { tipo: 'select', opts: ['Sí', 'No'], valor: x.activo === false ? 'No' : 'Sí' })}</div>
+    <div class="grid w2" style="margin-top:10px">${campo('Dirección', p + 'dir', { valor: x.direccion })}${campo('Notas', p + 'notas', { valor: x.notas })}</div>`;
+}
+function leerProveedor(p, id) {
+  return { id: id || undefined, nombre: v(p + 'nombre').trim(), rfc: v(p + 'rfc').trim().toUpperCase(), contacto: v(p + 'contacto').trim(), tel: v(p + 'tel').trim(), correo: v(p + 'correo').trim(),
+    condiciones: v(p + 'cond').trim(), direccion: v(p + 'dir').trim(), notas: v(p + 'notas').trim(), activo: v(p + 'activo') === 'Sí' };
+}
+async function guardarArticulo(a) { const sv = await srv('com_guardarArticulo', a); upsert(D.articulos, sv); return sv; }
+async function guardarProveedor(x) {
+  const sv = await srv('com_guardarProveedor', x); upsert(D.proveedores, sv);
+  D.articulos.forEach(a => { if (String(a.proveedorId) === String(sv.id)) a.proveedor = sv.nombre; });
+  return sv;
+}
+
+/* ---------- registrar compra ---------- */
+function pintaRegistrar() {
+  const provs = D.proveedores.filter(p => p.activo !== false || String(p.id) === String(C.proveedorId)).sort(por('nombre'));
+  document.getElementById('cuerpo').innerHTML = `<div class="card"><h2>${C.id ? 'Editar compra ' + esc(C.folio) : 'Registrar compra'}</h2>
+    <p class="hint">Elige el proveedor y agrega los artículos que compraste. Si marcas la compra como recibida, los artículos ligados a un producto de Inventario suman a su existencia.</p>
+    <div class="grid">
+      ${campo('Proveedor *', 'c_prov', { tipo: 'select', opts: provs.map(p => ({ v: p.id, t: p.nombre })), vacio: 'Elige…', valor: C.proveedorId })}
+      ${campo('Fecha', 'c_fecha', { tipo: 'date', valor: C.fecha })}
+      ${campo('Factura / referencia', 'c_factura', { valor: C.factura })}
+      ${campo('Forma de pago', 'c_pago', { tipo: 'select', opts: PAGOS, valor: C.formaPago })}
+      ${campo('Estado de pago', 'c_estado', { tipo: 'select', opts: ['Pendiente', 'Pagada'], valor: C.estadoPago })}
+      ${campo('¿Ya la recibiste?', 'c_rec', { tipo: 'select', opts: [{ v: 'Sí', t: 'Sí (suma al inventario)' }, { v: 'No', t: 'No, todavía' }], valor: C.recibida ? 'Sí' : 'No' })}</div>
+    <div class="actions"><button class="sm" data-a="nuevoprov">+ Proveedor nuevo</button></div>
+    <h3>Artículos comprados</h3><div id="lineas"></div>
+    <div class="actions"><button class="sm" data-a="addlinea">+ Añadir artículo</button><button class="sm" data-a="nuevoart">+ Artículo nuevo (alta)</button></div>
+    <div style="margin-top:10px">${campo('Notas', 'c_notas', { valor: C.notas })}</div>
+    <div class="tot-box" id="totales"></div>
+    <div class="actions"><button class="pri" data-a="guardarcompra">${C.id ? 'Guardar cambios' : 'Guardar compra'}</button>${C.id ? '<button class="sm" data-a="nuevacompra">Cancelar edición</button>' : ''}</div></div>`;
+  pintaLineas(); totales();
+}
+function pintaLineas() {
+  const arts = D.articulos.filter(a => !C.proveedorId || String(a.proveedorId) === String(C.proveedorId));
+  document.getElementById('lineas').innerHTML = `<div class="tw"><table class="t"><tr><th>Artículo</th><th class="n" style="width:90px">Cantidad</th><th class="n" style="width:130px">Costo por presentación</th><th class="n" style="width:80px">IVA %</th><th class="n" style="width:120px">Importe</th><th></th></tr>
+    ${C.lineas.map((l, i) => `<tr><td><select data-l="${i}" data-k="art">${opciones(arts.filter(a => a.activo !== false || String(a.id) === String(l.art)).sort(por('articulo')).map(a => ({ v: a.id, t: artTxt(a, !C.proveedorId) })), l.art, C.proveedorId && !arts.length ? 'Este proveedor no tiene artículos: da de alta uno' : 'Elige el artículo…')}</select></td>
+      <td><input type="number" min="0" step="any" id="l_cant_${i}" data-l="${i}" data-k="cant" value="${esc(l.cant)}"></td>
+      <td><input type="number" min="0" step="any" id="l_costo_${i}" data-l="${i}" data-k="costo" value="${esc(l.costo)}"></td>
+      <td><input type="number" min="0" step="any" id="l_iva_${i}" data-l="${i}" data-k="iva" value="${esc(l.iva)}" placeholder="${l.art ? (art(l.art) ? art(l.art).iva : '') : ''}"></td>
+      <td class="n" id="l_imp_${i}">${money(num(l.cant) * num(l.costo))}</td>
+      <td class="ac">${C.lineas.length > 1 ? `<button class="sm del" data-a="quitarlinea" data-i="${i}">✕</button>` : ''}</td></tr>`).join('')}</table></div>`;
+}
+function totales() {
+  let sub = 0, iva = 0;
+  C.lineas.forEach((l, i) => {
+    const imp = r2(num(l.cant) * num(l.costo)); sub += imp;
+    iva += imp * (l.iva === '' || l.iva == null ? num((art(l.art) || {}).iva ?? 16) : num(l.iva)) / 100;
+    const el = document.getElementById('l_imp_' + i); if (el) el.textContent = money(imp);
+  });
+  const el = document.getElementById('totales');
+  if (el) el.innerHTML = `<div class="line"><span>Subtotal</span><span>${money(sub)}</span></div><div class="line"><span>IVA</span><span>${money(iva)}</span></div><div class="line tot"><span>Total</span><span>${money(r2(sub) + r2(iva))}</span></div>`;
+}
+function elegirArticulo(i, id) {
+  const L = C.lineas[i], a = art(id); L.art = id;
+  if (a) { L.costo = a.costo; L.iva = ''; setv('l_costo_' + i, a.costo); setv('l_iva_' + i, ''); const ph = document.getElementById('l_iva_' + i); if (ph) ph.placeholder = a.iva; }
+}
+async function guardarCompra() {
+  const lineas = C.lineas.filter(l => l.art).map(l => ({ art: l.art, cant: num(l.cant), costo: num(l.costo), iva: l.iva === '' ? '' : num(l.iva) }));
+  if (!C.proveedorId) throw new Error('Elige el proveedor.');
+  if (!lineas.length) throw new Error('Agrega al menos un artículo.');
+  setEstado('guardando');
+  const sv = await srv('com_guardarCompra', { id: C.id, fecha: C.fecha, proveedorId: C.proveedorId, factura: C.factura, formaPago: C.formaPago, estadoPago: C.estadoPago, recibida: C.recibida, notas: C.notas, lineas });
+  toast(`Compra ${sv.folio} guardada · ${money(sv.total)}`);
+  C = nuevaCompra(); await cargar();
+}
+
+/* ---------- historial ---------- */
+function pintaHistorial() {
+  const ini = hoy().slice(0, 8) + '01';
+  document.getElementById('cuerpo').innerHTML = `<div id="kp"></div><div class="card" style="margin-top:16px"><h2>Historial de compras</h2>
+    <div class="toolbar">${campo('Desde', 'h_ini', { tipo: 'date', valor: ini })}${campo('Hasta', 'h_fin', { tipo: 'date' })}
+      ${campo('Proveedor', 'h_prov', { tipo: 'select', opts: D.proveedores.sort(por('nombre')).map(p => ({ v: p.id, t: p.nombre })), vacio: 'Todos' })}
+      ${campo('Pago', 'h_pago', { tipo: 'select', opts: ['Pendiente', 'Pagada'], vacio: 'Todos' })}${campo('Buscar', 'h_q', { ph: 'Folio, factura, artículo' })}
+      <div class="fin"><button class="sm" data-a="csvcompras">Exportar CSV</button></div></div><div id="lista"></div></div>`;
+  pintaCompras();
+}
+function comprasFiltradas() {
+  const ini = v('h_ini'), fin = v('h_fin'), pv = v('h_prov'), pg = v('h_pago'), q = v('h_q');
+  return D.compras.filter(c => (!ini || c.fecha >= ini) && (!fin || c.fecha <= fin) && (!pv || String(c.proveedorId) === pv) && (!pg || c.estadoPago === pg) &&
+    coincide(q, c.folio, c.factura, c.proveedor, (c.lineas || []).map(l => l.articulo + ' ' + l.variante).join(' ')));
+}
+function pintaCompras() {
+  const f = comprasFiltradas(), tot = r2(f.reduce((a, c) => a + c.total, 0)), pend = r2(f.filter(c => c.estadoPago === 'Pendiente').reduce((a, c) => a + c.total, 0));
+  document.getElementById('kp').innerHTML = `<div class="kpis"><div class="kpi"><small>Compras del periodo</small><b>${f.length}</b></div><div class="kpi g"><small>Total comprado</small><b>${money(tot)}</b></div><div class="kpi o"><small>Por pagar</small><b>${money(pend)}</b></div></div>`;
+  document.getElementById('lista').innerHTML = tabla([
+    { h: 'Folio', f: c => `<b>${esc(c.folio)}</b>` }, { h: 'Fecha', f: c => fechaFmt(c.fecha) }, { h: 'Proveedor', f: c => esc(c.proveedor) },
+    { h: 'Factura', f: c => esc(c.factura) || '—' },
+    { h: 'Artículos', f: c => `<span class="mut">${(c.lineas || []).map(l => esc(l.articulo + (l.variante ? ' · ' + l.variante : '')) + ' ×' + fq(l.cant)).join(', ')}</span>` },
+    { h: 'Pago', f: c => `<span class="badge ${c.estadoPago === 'Pagada' ? 'ok' : 'warn'}">${esc(c.estadoPago)}</span>` },
+    { h: 'Recibida', f: c => c.recibida ? '<span class="badge ok">Sí</span>' : '<span class="badge gray">No</span>' },
+    { h: 'Total', cls: 'n', f: c => `<b>${money(c.total)}</b>` },
+    { h: '', cls: 'ac', f: c => `${c.estadoPago !== 'Pagada' ? `<button class="sm" data-a="pagada" data-id="${c.id}">Marcar pagada</button>` : ''}${!c.recibida ? `<button class="sm" data-a="recibida" data-id="${c.id}">Marcar recibida</button>` : ''}<button class="sm" data-a="editarcompra" data-id="${c.id}">Editar</button><button class="sm del" data-a="eliminarcompra" data-id="${c.id}">✕</button>` }
+  ], f, { vacio: 'No hay compras en ese periodo.' });
+}
+function payloadCompra(c, cambios) {
+  return Object.assign({ id: c.id, fecha: c.fecha, proveedorId: c.proveedorId, factura: c.factura, formaPago: c.formaPago, estadoPago: c.estadoPago, recibida: c.recibida, notas: c.notas,
+    lineas: (c.lineas || []).map(l => ({ art: l.art, cant: l.cant, costo: l.costo, iva: l.iva })) }, cambios);
+}
+
+/* ---------- artículos ---------- */
+function pintaArticulos() {
+  const a = editA || {};
+  document.getElementById('cuerpo').innerHTML = `<div class="card"><h2>${editA ? 'Editar artículo' : 'Alta de artículo de compra'}</h2>
+    <p class="hint">Cada artículo es lo que le compras a un proveedor, con su presentación y variante: por ejemplo «PLA · Negro — bobina de 1000 g». Si lo ligas a un producto de Inventario, tus compras recibidas suman a su existencia.</p>
+    ${formArticulo('a_', a)}
+    <div class="actions"><button class="pri" data-a="guardarart">${editA ? 'Guardar cambios' : 'Guardar artículo'}</button>${editA ? '<button class="sm" data-a="cancelarart">Cancelar</button>' : ''}</div></div>
+    <div class="card" style="margin-top:16px"><h2>Catálogo de artículos de compra</h2>
+    <div class="toolbar">${campo('Buscar', 'q', { ph: 'Artículo, variante, marca o categoría' })}${campo('Proveedor', 'fp', { tipo: 'select', opts: D.proveedores.sort(por('nombre')).map(p => ({ v: p.id, t: p.nombre })), vacio: 'Todos' })}
+      <div class="fin"><button class="sm" data-a="csvart">Exportar CSV</button></div></div><div id="lista"></div></div>`;
+  infoArticulo('a_'); pintaListaArt();
+}
+function pintaListaArt() {
+  const q = v('q'), fp = v('fp');
+  const f = D.articulos.filter(a => coincide(q, a.articulo, a.variante, a.marca, a.categoria, a.proveedor, a.codigoProv) && (!fp || String(a.proveedorId) === fp)).sort(por('articulo'));
+  document.getElementById('lista').innerHTML = tabla([
+    { h: 'Artículo', f: a => `<b>${esc(a.articulo)}</b>${a.variante ? ' · ' + esc(a.variante) : ''}${a.marca ? `<br><span class="mut">${esc(a.marca)}</span>` : ''}` },
+    { h: 'Proveedor', f: a => esc(a.proveedor) }, { h: 'Presentación', f: a => `${fq(a.presentacion)} ${esc(a.unidad)}${a.descPres ? `<br><span class="mut">${esc(a.descPres)}</span>` : ''}` },
+    { h: 'Costo present.', cls: 'n', f: a => money(a.costo) }, { h: 'Costo unidad', cls: 'n', f: a => '$ ' + fq(a.costoUnidad) }, { h: 'IVA', cls: 'n', f: a => (a.iva === '' ? 16 : a.iva) + '%' },
+    { h: 'Inventario', f: a => { const p = prodDe(a.productoId); return p ? esc(p.codigo + ' · ' + p.nombre) : '<span class="mut">sin enlace</span>'; } },
+    { h: '', cls: 'ac', f: a => `<button class="sm" data-a="editarart" data-id="${a.id}">Editar</button><button class="sm del" data-a="eliminarart" data-id="${a.id}">✕</button>` }
+  ], f, { vacio: 'Todavía no hay artículos. Da de alta el primero arriba.', fila: a => a.activo === false ? 'off' : '' });
+}
+
+/* ---------- proveedores ---------- */
+function pintaProveedores() {
+  const x = editP || {};
+  document.getElementById('cuerpo').innerHTML = `<div class="card"><h2>${editP ? 'Editar proveedor' : 'Alta de proveedor'}</h2>${formProveedor('v_', x)}
+    <div class="actions"><button class="pri" data-a="guardarprov">${editP ? 'Guardar cambios' : 'Guardar proveedor'}</button>${editP ? '<button class="sm" data-a="cancelarprov">Cancelar</button>' : ''}</div></div>
+    <div class="card" style="margin-top:16px"><h2>Proveedores</h2><div class="toolbar">${campo('Buscar', 'q', { ph: 'Nombre, RFC o contacto' })}</div><div id="lista"></div></div>`;
+  pintaListaProv();
+}
+function pintaListaProv() {
+  const f = D.proveedores.filter(p => coincide(v('q'), p.nombre, p.rfc, p.contacto, p.correo)).sort(por('nombre'));
+  document.getElementById('lista').innerHTML = tabla([
+    { h: 'Proveedor', f: p => `<b>${esc(p.nombre)}</b>${p.rfc ? `<br><span class="mut">${esc(p.rfc)}</span>` : ''}` }, { h: 'Contacto', f: p => esc(p.contacto) || '—' },
+    { h: 'Teléfono', f: p => esc(p.tel) || '—' }, { h: 'Correo', f: p => esc(p.correo) || '—' }, { h: 'Pago', f: p => esc(p.condiciones) || '—' },
+    { h: 'Artículos', cls: 'n', f: p => D.articulos.filter(a => String(a.proveedorId) === String(p.id)).length },
+    { h: '', cls: 'ac', f: p => `<button class="sm" data-a="editarprov" data-id="${p.id}">Editar</button><button class="sm del" data-a="eliminarprov" data-id="${p.id}">✕</button>` }
+  ], f, { vacio: 'Todavía no hay proveedores. Da de alta el primero arriba.', fila: p => p.activo === false ? 'off' : '' });
+}
+
+/* ---------- altas rápidas desde la compra (ventana emergente, sin perder lo capturado) ---------- */
+function dialogoArticulo(i) {
+  abrirDlg({
+    titulo: 'Nuevo artículo', ok: 'Guardar y usar en la compra', hint: 'Se guarda en tu catálogo de artículos y se agrega a esta compra. Lo que llevas capturado no se pierde.',
+    cuerpo: formArticulo('qa_', { proveedorId: C.proveedorId }),
+    onOk: async () => {
+      const sv = await guardarArticulo(leerArticulo('qa_'));
+      if (!C.proveedorId) { C.proveedorId = sv.proveedorId; setv('c_prov', C.proveedorId); }
+      const idx = i !== undefined && C.lineas[i] && !C.lineas[i].art ? i : C.lineas.findIndex(l => !l.art);
+      if (idx >= 0) { C.lineas[idx].art = sv.id; C.lineas[idx].costo = sv.costo; C.lineas[idx].iva = ''; } else C.lineas.push({ art: sv.id, cant: 1, costo: sv.costo, iva: '' });
+      pintaLineas(); totales(); toast('Artículo guardado y agregado');
+    }
+  });
+  const d = document.querySelector('dialog'); d.addEventListener('input', () => infoArticulo('qa_')); infoArticulo('qa_');
+}
+function dialogoProveedor() {
+  abrirDlg({
+    titulo: 'Nuevo proveedor', ok: 'Guardar y usar en la compra', cuerpo: formProveedor('qp_', {}),
+    onOk: async () => { const sv = await guardarProveedor(leerProveedor('qp_')); C.proveedorId = sv.id; pintaRegistrar(); toast('Proveedor guardado'); }
+  });
+}
+
+/* ---------- eventos ---------- */
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-tab],[data-a]'); if (!t) return;
+  if (t.dataset.tab) { tab = t.dataset.tab; editA = editP = null; render(); return; }
+  const a = t.dataset.a, id = t.dataset.id, i = t.dataset.i;
+  const c = D.compras.find(x => String(x.id) === String(id));
+  try {
+    if (a === 'addlinea') { C.lineas.push({ art: '', cant: 1, costo: '', iva: '' }); pintaLineas(); totales(); }
+    else if (a === 'quitarlinea') { C.lineas.splice(+i, 1); pintaLineas(); totales(); }
+    else if (a === 'nuevoart') dialogoArticulo();
+    else if (a === 'nuevoprov') dialogoProveedor();
+    else if (a === 'guardarcompra') await guardarCompra();
+    else if (a === 'nuevacompra') { C = nuevaCompra(); tab = 'registrar'; render(); }
+    else if (a === 'editarcompra' && c) { C = Object.assign(nuevaCompra(), c, { lineas: (c.lineas || []).map(l => ({ art: l.art, cant: l.cant, costo: l.costo, iva: l.iva })) }); tab = 'registrar'; render(); window.scrollTo(0, 0); }
+    else if (a === 'pagada' && c) { upsert(D.compras, await srv('com_guardarCompra', payloadCompra(c, { estadoPago: 'Pagada' }))); toast('Marcada como pagada'); pintaHistorial(); }
+    else if (a === 'recibida' && c) { upsert(D.compras, await srv('com_guardarCompra', payloadCompra(c, { recibida: true }))); toast('Marcada como recibida: el inventario se actualizó'); pintaHistorial(); }
+    else if (a === 'eliminarcompra' && c && confirm(`¿Eliminar la compra ${c.folio}? Si sumó al inventario, esas entradas se quitan.`)) { await srv('com_eliminarCompra', c.id); D.compras = D.compras.filter(x => x !== c); toast('Compra eliminada'); pintaHistorial(); }
+    else if (a === 'guardarart') { await guardarArticulo(leerArticulo('a_', editA && editA.id)); editA = null; toast('Artículo guardado'); pintaArticulos(); }
+    else if (a === 'cancelarart') { editA = null; pintaArticulos(); }
+    else if (a === 'editarart') { editA = D.articulos.find(x => String(x.id) === String(id)); pintaArticulos(); window.scrollTo(0, 0); }
+    else if (a === 'eliminarart' && confirm('¿Eliminar este artículo? Si ya aparece en compras, el sistema te pedirá desactivarlo.')) { await srv('com_eliminarArticulo', id); D.articulos = D.articulos.filter(x => String(x.id) !== String(id)); toast('Artículo eliminado'); pintaArticulos(); }
+    else if (a === 'guardarprov') { await guardarProveedor(leerProveedor('v_', editP && editP.id)); editP = null; toast('Proveedor guardado'); pintaProveedores(); }
+    else if (a === 'cancelarprov') { editP = null; pintaProveedores(); }
+    else if (a === 'editarprov') { editP = prov(id); pintaProveedores(); window.scrollTo(0, 0); }
+    else if (a === 'eliminarprov' && confirm('¿Eliminar este proveedor? Si tiene artículos o compras, el sistema te pedirá desactivarlo.')) { await srv('com_eliminarProveedor', id); D.proveedores = D.proveedores.filter(x => String(x.id) !== String(id)); toast('Proveedor eliminado'); pintaProveedores(); }
+    else if (a === 'csvcompras') csv('compras.csv', ['Folio', 'Fecha', 'Proveedor', 'Factura', 'Pago', 'Recibida', 'Subtotal', 'IVA', 'Total'], comprasFiltradas().map(c => [c.folio, c.fecha, c.proveedor, c.factura, c.estadoPago, c.recibida ? 'Sí' : 'No', c.subtotal, c.iva, c.total]));
+    else if (a === 'csvart') csv('articulos_compra.csv', ['Artículo', 'Variante', 'Proveedor', 'Marca', 'Presentación', 'Unidad', 'Descripción', 'Costo por presentación', 'Costo por unidad', 'IVA %', 'Categoría'], D.articulos.map(x => [x.articulo, x.variante, x.proveedor, x.marca, x.presentacion, x.unidad, x.descPres, x.costo, x.costoUnidad, x.iva, x.categoria]));
+  } catch (err) { setEstado('ok'); toast(err.message, 'err'); }
+});
+document.addEventListener('input', e => {
+  const el = e.target, id = el.id || '';
+  if (el.dataset.l !== undefined) { // línea de la compra
+    const i = +el.dataset.l, k = el.dataset.k;
+    if (k === 'art') elegirArticulo(i, el.value); else C.lineas[i][k] = el.value;
+    totales(); return;
+  }
+  if (id === 'c_prov') { C.proveedorId = el.value; C.lineas.forEach(l => { const a = art(l.art); if (a && String(a.proveedorId) !== String(C.proveedorId)) { l.art = ''; l.costo = ''; l.iva = ''; } }); pintaLineas(); totales(); }
+  else if (id === 'c_fecha') C.fecha = el.value; else if (id === 'c_factura') C.factura = el.value; else if (id === 'c_pago') C.formaPago = el.value;
+  else if (id === 'c_estado') C.estadoPago = el.value; else if (id === 'c_rec') C.recibida = el.value === 'Sí'; else if (id === 'c_notas') C.notas = el.value;
+  else if (id.startsWith('a_') || id.startsWith('qa_')) infoArticulo(id.startsWith('qa_') ? 'qa_' : 'a_');
+  else if (['h_ini', 'h_fin', 'h_prov', 'h_pago', 'h_q'].includes(id)) pintaCompras();
+  else if (id === 'q' || id === 'fp') { if (tab === 'articulos') pintaListaArt(); else pintaListaProv(); }
+});
+
+cargar();
+</script>
+</body>
+</html>
