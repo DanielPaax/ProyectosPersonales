@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ventas · TOGOMA-CO</title>
+<style>
+@@CSS@@
+</style>
+</head>
+<body>
+<header id="cab" class="cab"></header>
+<nav id="suite" class="suite"></nav>
+<main id="app" class="wrap"></main>
+<script>
+@@COMUN@@
+</script>
+<script>
+iniciarPagina('ventas', 'Ventas · clientes y productos');
+
+const PAGOS = ['Efectivo', 'Transferencia', 'Tarjeta', 'Depósito', 'Crédito'];
+const ESTADOS = ['Pendiente', 'Pagada', 'Cancelada'];
+const BADGE = { Pendiente: 'warn', Pagada: 'ok', Cancelada: 'bad' };
+let D = { clientes: [], productos: [], ventas: [], cotizaciones: [] };
+let tab = 'nueva', V = nuevaVenta(), editC = null;
+
+function nuevaVenta() {
+  return { id: null, folio: '', fecha: hoy(), clienteId: '', cliente: 'Público en general', cotizacion: '', formaPago: 'Efectivo', estado: 'Pendiente', ivaPct: 16, notas: '', lineas: [{ prod: '', cant: 1, precio: '', desc: 0 }], orig: null };
+}
+const cli = id => D.clientes.find(c => String(c.id) === String(id));
+const prod = id => D.productos.find(p => String(p.id) === String(id));
+const controla = p => p && p.tipo !== 'Servicio';
+
+async function cargar() {
+  setEstado('cargando');
+  try {
+    const d = await srv('ven_cargar');
+    D = { clientes: d.clientes, productos: d.productos, ventas: d.ventas, cotizaciones: d.cotizaciones }; usuario = d.usuario; setEstado('ok');
+  } catch (e) { setEstado(REMOTE ? 'error' : 'local', e.message); }
+  render();
+}
+function render() {
+  const tabs = [['nueva', V.id ? 'Editar venta' : 'Nueva venta'], ['historial', 'Historial'], ['clientes', 'Clientes']];
+  document.getElementById('app').innerHTML = `<div class="tabs">${tabs.map(([k, t]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${t}</button>`).join('')}</div>
+    <div id="cuerpo"></div>${pie()}`;
+  ({ nueva: pintaNueva, historial: pintaHistorial, clientes: pintaClientes })[tab]();
+}
+
+/* ---------- nueva venta ---------- */
+function disponible(id) { // existencia + lo que esta misma venta ya había descontado (si se está editando)
+  const p = prod(id); if (!p) return 0;
+  const o = V.orig, previo = o && o.estado !== 'Cancelada' ? o.lineas.filter(l => String(l.prod) === String(id)).reduce((a, l) => a + l.cant, 0) : 0;
+  return num(p.existencia) + previo;
+}
+function pintaNueva() {
+  const cls = D.clientes.filter(c => c.nombre).sort(por('nombre'));
+  document.getElementById('cuerpo').innerHTML = `<div class="card"><h2>${V.id ? 'Editar venta ' + esc(V.folio) : 'Registrar venta'}</h2>
+    <p class="hint">Elige el cliente y agrega los productos del catálogo. Los precios van sin IVA; el IVA se suma al total. Si la venta no está cancelada, descuenta del inventario.</p>
+    <div class="grid">
+      ${campo('Cliente', 'v_cli', { tipo: 'select', opts: cls.map(c => ({ v: c.id, t: c.nombre + (c.rfc ? ' · ' + c.rfc : '') })), vacio: 'Público en general', valor: V.clienteId })}
+      ${campo('Fecha', 'v_fecha', { tipo: 'date', valor: V.fecha })}
+      ${campo('Cotización relacionada', 'v_cot', { valor: V.cotizacion, list: 'dl_cot', ph: 'Folio (opcional)' })}
+      ${campo('Forma de pago', 'v_pago', { tipo: 'select', opts: PAGOS, valor: V.formaPago })}
+      ${campo('Estado', 'v_estado', { tipo: 'select', opts: ESTADOS, valor: V.estado })}
+      ${campo('IVA %', 'v_iva', { tipo: 'number', valor: V.ivaPct })}</div>
+    <datalist id="dl_cot">${D.cotizaciones.map(q => `<option value="${esc(q.folio)}">${esc(q.cliente + ' · ' + money(q.total))}</option>`).join('')}</datalist>
+    <div class="actions"><button class="sm" data-a="nuevocli">+ Cliente nuevo</button></div>
+    <h3>Productos vendidos</h3><div id="lineas"></div>
+    <div class="actions"><button class="sm" data-a="addlinea">+ Añadir producto</button></div>
+    <div style="margin-top:10px">${campo('Notas', 'v_notas', { valor: V.notas })}</div>
+    <div class="tot-box" id="totales"></div>
+    <div class="actions"><button class="pri" data-a="guardarventa">${V.id ? 'Guardar cambios' : 'Registrar venta'}</button>${V.id ? '<button class="sm" data-a="nuevaventa">Cancelar edición</button>' : ''}</div></div>`;
+  pintaLineas(); totales();
+}
+function pintaLineas() {
+  const prods = D.productos.filter(p => p.activo !== false || V.lineas.some(l => String(l.prod) === String(p.id))).sort(por('nombre'));
+  document.getElementById('lineas').innerHTML = `<div class="tw"><table class="t"><tr><th>Producto</th><th class="n" style="width:90px">Cantidad</th><th class="n" style="width:130px">Precio unitario</th><th class="n" style="width:90px">Desc. %</th><th class="n" style="width:120px">Importe</th><th style="width:150px">Existencia</th><th></th></tr>
+    ${V.lineas.map((l, i) => `<tr><td><select data-l="${i}" data-k="prod">${opciones(prods.map(p => ({ v: p.id, t: p.codigo + ' · ' + p.nombre + (p.tipo !== 'Producto' ? ' (' + p.tipo + ')' : '') })), l.prod, 'Elige el producto…')}</select></td>
+      <td><input type="number" min="0" step="any" id="l_cant_${i}" data-l="${i}" data-k="cant" value="${esc(l.cant)}"></td>
+      <td><input type="number" min="0" step="any" id="l_precio_${i}" data-l="${i}" data-k="precio" value="${esc(l.precio)}"></td>
+      <td><input type="number" min="0" max="100" step="any" id="l_desc_${i}" data-l="${i}" data-k="desc" value="${esc(l.desc)}"></td>
+      <td class="n" id="l_imp_${i}">—</td><td id="l_st_${i}" class="mut">—</td>
+      <td class="ac">${V.lineas.length > 1 ? `<button class="sm del" data-a="quitarlinea" data-i="${i}">✕</button>` : ''}</td></tr>`).join('')}</table></div>`;
+}
+const importe = l => r2(num(l.cant) * num(l.precio) * (1 - num(l.desc) / 100));
+function faltantes() {
+  const out = [], vistos = new Set();
+  V.lineas.forEach(l => {
+    const p = prod(l.prod); if (!controla(p) || vistos.has(String(p.id))) return; vistos.add(String(p.id));
+    const nec = V.lineas.filter(x => String(x.prod) === String(p.id)).reduce((a, x) => a + num(x.cant), 0), disp = disponible(p.id);
+    if (nec > disp) out.push(`${p.nombre}: necesitas ${fq(nec)} y hay ${fq(disp)}`);
+  });
+  return out;
+}
+function totales() {
+  let sub = 0;
+  V.lineas.forEach((l, i) => {
+    const imp = importe(l); sub += imp;
+    const e = document.getElementById('l_imp_' + i); if (e) e.textContent = l.prod ? money(imp) : '—';
+    const p = prod(l.prod), s = document.getElementById('l_st_' + i);
+    if (s) { if (!p) s.innerHTML = '—'; else if (!controla(p)) s.innerHTML = '<span class="mut">servicio</span>'; else { const d = disponible(p.id), nec = V.lineas.filter(x => String(x.prod) === String(p.id)).reduce((a, x) => a + num(x.cant), 0); s.innerHTML = nec > d ? `<span class="badge bad">Hay ${fq(d)} ${esc(p.unidad)}</span>` : `<span class="badge ok">${fq(d)} ${esc(p.unidad)}</span>`; } }
+  });
+  const iva = r2(sub * num(V.ivaPct) / 100), t = document.getElementById('totales');
+  if (t) t.innerHTML = `<div class="line"><span>Subtotal</span><span>${money(sub)}</span></div><div class="line"><span>IVA ${num(V.ivaPct)}%</span><span>${money(iva)}</span></div><div class="line tot"><span>Total</span><span>${money(r2(sub) + iva)}</span></div>`;
+}
+function elegirProducto(i, id) {
+  const L = V.lineas[i], p = prod(id); L.prod = id;
+  if (p) { L.precio = p.precio === '' ? 0 : p.precio; setv('l_precio_' + i, L.precio); }
+}
+async function guardarVenta() {
+  const lineas = V.lineas.filter(l => l.prod).map(l => ({ prod: l.prod, cant: num(l.cant), precio: num(l.precio), desc: num(l.desc) }));
+  if (!lineas.length) throw new Error('Agrega al menos un producto.');
+  const falt = V.estado === 'Cancelada' ? [] : faltantes();
+  if (falt.length && !confirm('No hay existencia suficiente:\n\n' + falt.join('\n') + '\n\n¿Registrar la venta de todos modos? El inventario quedará en negativo.')) return;
+  setEstado('guardando');
+  const c = cli(V.clienteId);
+  const sv = await srv('ven_guardarVenta', { id: V.id, fecha: V.fecha, clienteId: V.clienteId, cliente: c ? c.nombre : 'Público en general', cotizacion: V.cotizacion, formaPago: V.formaPago, estado: V.estado, ivaPct: V.ivaPct === '' ? 16 : num(V.ivaPct), notas: V.notas, lineas });
+  toast(`Venta ${sv.folio} guardada · ${money(sv.total)}`);
+  V = nuevaVenta(); await cargar();
+}
+
+/* ---------- historial ---------- */
+function pintaHistorial() {
+  document.getElementById('cuerpo').innerHTML = `<div id="kp"></div><div class="card" style="margin-top:16px"><h2>Historial de ventas</h2>
+    <div class="toolbar">${campo('Mes', 'h_mes', { tipo: 'month', valor: hoy().slice(0, 7) })}
+      ${campo('Cliente', 'h_cli', { tipo: 'select', opts: [...new Set(D.ventas.map(x => x.cliente))].sort(), vacio: 'Todos' })}
+      ${campo('Estado', 'h_est', { tipo: 'select', opts: ESTADOS, vacio: 'Todos' })}${campo('Buscar', 'h_q', { ph: 'Folio, cliente o producto' })}
+      <div class="fin"><button class="sm" data-a="csvventas">Exportar CSV</button></div></div><div id="lista"></div></div>`;
+  pintaVentas();
+}
+function ventasFiltradas() {
+  const mes = v('h_mes'), cl = v('h_cli'), es = v('h_est'), q = v('h_q');
+  return D.ventas.filter(x => (!mes || String(x.fecha).slice(0, 7) === mes) && (!cl || x.cliente === cl) && (!es || x.estado === es) &&
+    coincide(q, x.folio, x.cliente, x.cotizacion, (x.lineas || []).map(l => l.nombre).join(' ')));
+}
+function pintaVentas() {
+  const f = ventasFiltradas(), ok = f.filter(x => x.estado !== 'Cancelada');
+  const tot = r2(ok.reduce((a, x) => a + x.total, 0)), cobrar = r2(ok.filter(x => x.estado === 'Pendiente').reduce((a, x) => a + x.total, 0));
+  document.getElementById('kp').innerHTML = `<div class="kpis"><div class="kpi"><small>Ventas del periodo</small><b>${ok.length}</b></div><div class="kpi g"><small>Total vendido</small><b>${money(tot)}</b></div>
+    <div class="kpi o"><small>Por cobrar</small><b>${money(cobrar)}</b></div><div class="kpi r"><small>Ticket promedio</small><b>${money(ok.length ? tot / ok.length : 0)}</b></div></div>`;
+  document.getElementById('lista').innerHTML = tabla([
+    { h: 'Folio', f: x => `<b>${esc(x.folio)}</b>` }, { h: 'Fecha', f: x => fechaFmt(x.fecha) }, { h: 'Cliente', f: x => esc(x.cliente) },
+    { h: 'Cotización', f: x => esc(x.cotizacion) || '—' },
+    { h: 'Productos', f: x => `<span class="mut">${(x.lineas || []).map(l => esc(l.nombre) + ' ×' + fq(l.cant)).join(', ')}</span>` },
+    { h: 'Estado', f: x => `<select data-estado="${x.id}" style="width:auto">${opciones(ESTADOS, x.estado)}</select>` },
+    { h: 'Total', cls: 'n', f: x => `<b>${money(x.total)}</b>` },
+    { h: '', cls: 'ac', f: x => `<button class="sm" data-a="editarventa" data-id="${x.id}">Editar</button><button class="sm del" data-a="eliminarventa" data-id="${x.id}">✕</button>` }
+  ], f, { vacio: 'No hay ventas con esos filtros.', fila: x => x.estado === 'Cancelada' ? 'off' : '' });
+}
+
+/* ---------- clientes (catálogo compartido con la Calculadora) ---------- */
+function formCliente(p, c) {
+  return `<div class="grid">${campo('Nombre o razón social *', p + 'nombre', { valor: c.nombre })}${campo('RFC', p + 'rfc', { valor: c.rfc })}${campo('Dirección', p + 'dir', { valor: c.direccion })}${campo('Datos de cuenta', p + 'cta', { valor: c.cuenta, ph: 'Banco, CLABE, titular…' })}</div>`;
+}
+const leerCliente = (p, id) => ({ id: id || undefined, nombre: v(p + 'nombre').trim(), rfc: v(p + 'rfc').trim().toUpperCase(), direccion: v(p + 'dir').trim(), cuenta: v(p + 'cta').trim() });
+async function guardarCliente(c) { const sv = await srv('cc_guardarCliente', c); upsert(D.clientes, sv); return sv; }
+function pintaClientes() {
+  const c = editC || {};
+  document.getElementById('cuerpo').innerHTML = `<div class="card"><h2>${editC ? 'Editar cliente' : 'Alta de cliente'}</h2>
+    <p class="hint">Este catálogo es el mismo que usa la Calculadora para las cotizaciones.</p>${formCliente('c_', c)}
+    <div class="actions"><button class="pri" data-a="guardarcli">${editC ? 'Guardar cambios' : 'Guardar cliente'}</button>${editC ? '<button class="sm" data-a="cancelarcli">Cancelar</button>' : ''}</div></div>
+    <div class="card" style="margin-top:16px"><h2>Clientes</h2><div class="toolbar">${campo('Buscar', 'q', { ph: 'Nombre, RFC o dirección' })}</div><div id="lista"></div></div>`;
+  pintaListaCli();
+}
+function pintaListaCli() {
+  const f = D.clientes.filter(c => coincide(v('q'), c.nombre, c.rfc, c.direccion)).sort(por('nombre'));
+  document.getElementById('lista').innerHTML = tabla([
+    { h: 'Cliente', f: c => `<b>${esc(c.nombre)}</b>` }, { h: 'RFC', f: c => esc(c.rfc) || '—' }, { h: 'Dirección', f: c => esc(c.direccion) || '—' }, { h: 'Datos de cuenta', f: c => esc(c.cuenta) || '—' },
+    { h: 'Ventas', cls: 'n', f: c => D.ventas.filter(x => String(x.clienteId) === String(c.id) && x.estado !== 'Cancelada').length },
+    { h: '', cls: 'ac', f: c => `<button class="sm" data-a="editarcli" data-id="${c.id}">Editar</button><button class="sm del" data-a="eliminarcli" data-id="${c.id}">✕</button>` }
+  ], f, { vacio: 'Todavía no hay clientes. Da de alta el primero arriba.' });
+}
+function dialogoCliente() {
+  abrirDlg({ titulo: 'Nuevo cliente', ok: 'Guardar y usar en la venta', hint: 'Se guarda en el catálogo de clientes y se elige para esta venta. Lo que llevas capturado no se pierde.', cuerpo: formCliente('qc_', {}),
+    onOk: async () => { const sv = await guardarCliente(leerCliente('qc_')); V.clienteId = sv.id; pintaNueva(); toast('Cliente guardado'); } });
+}
+
+/* ---------- eventos ---------- */
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-tab],[data-a]'); if (!t) return;
+  if (t.dataset.tab) { tab = t.dataset.tab; editC = null; render(); return; }
+  const a = t.dataset.a, id = t.dataset.id, i = t.dataset.i, x = D.ventas.find(y => String(y.id) === String(id));
+  try {
+    if (a === 'addlinea') { V.lineas.push({ prod: '', cant: 1, precio: '', desc: 0 }); pintaLineas(); totales(); }
+    else if (a === 'quitarlinea') { V.lineas.splice(+i, 1); pintaLineas(); totales(); }
+    else if (a === 'nuevocli') dialogoCliente();
+    else if (a === 'guardarventa') await guardarVenta();
+    else if (a === 'nuevaventa') { V = nuevaVenta(); tab = 'nueva'; render(); }
+    else if (a === 'editarventa' && x) {
+      V = Object.assign(nuevaVenta(), x, { lineas: (x.lineas || []).map(l => ({ prod: l.prod, cant: l.cant, precio: l.precio, desc: l.desc })), orig: { estado: x.estado, lineas: (x.lineas || []).map(l => ({ prod: l.prod, cant: l.cant })) } });
+      tab = 'nueva'; render(); window.scrollTo(0, 0);
+    } else if (a === 'eliminarventa' && x && confirm(`¿Eliminar la venta ${x.folio}? Las existencias que descontó se devuelven.`)) { await srv('ven_eliminarVenta', x.id); D.ventas = D.ventas.filter(y => y !== x); await cargar(); tab = 'historial'; render(); toast('Venta eliminada'); }
+    else if (a === 'guardarcli') { await guardarCliente(leerCliente('c_', editC && editC.id)); editC = null; toast('Cliente guardado'); pintaClientes(); }
+    else if (a === 'cancelarcli') { editC = null; pintaClientes(); }
+    else if (a === 'editarcli') { editC = cli(id); pintaClientes(); window.scrollTo(0, 0); }
+    else if (a === 'eliminarcli' && confirm('¿Eliminar este cliente del catálogo? Las ventas ya registradas conservan su nombre.')) { await srv('cc_eliminarCliente', id); D.clientes = D.clientes.filter(c => String(c.id) !== String(id)); toast('Cliente eliminado'); pintaClientes(); }
+    else if (a === 'csvventas') csv('ventas.csv', ['Folio', 'Fecha', 'Cliente', 'Cotización', 'Forma de pago', 'Estado', 'Subtotal', 'IVA', 'Total'], ventasFiltradas().map(v => [v.folio, v.fecha, v.cliente, v.cotizacion, v.formaPago, v.estado, v.subtotal, v.iva, v.total]));
+  } catch (err) { setEstado('ok'); toast(err.message, 'err'); }
+});
+document.addEventListener('input', async e => {
+  const el = e.target, id = el.id || '';
+  if (el.dataset.estado) { // cambio de estado desde el historial
+    try { const sv = await srv('ven_estado', el.dataset.estado, el.value); upsert(D.ventas, sv); await cargar(); tab = 'historial'; render(); toast('Estado actualizado'); } catch (err) { toast(err.message, 'err'); pintaVentas(); }
+    return;
+  }
+  if (el.dataset.l !== undefined) {
+    const i = +el.dataset.l, k = el.dataset.k;
+    if (k === 'prod') elegirProducto(i, el.value); else V.lineas[i][k] = el.value;
+    totales(); return;
+  }
+  if (id === 'v_cli') { V.clienteId = el.value; const c = cli(el.value); V.cliente = c ? c.nombre : 'Público en general'; }
+  else if (id === 'v_fecha') V.fecha = el.value; else if (id === 'v_cot') V.cotizacion = el.value; else if (id === 'v_pago') V.formaPago = el.value;
+  else if (id === 'v_estado') V.estado = el.value; else if (id === 'v_iva') { V.ivaPct = el.value; totales(); } else if (id === 'v_notas') V.notas = el.value;
+  else if (['h_mes', 'h_cli', 'h_est', 'h_q'].includes(id)) pintaVentas();
+  else if (id === 'q') pintaListaCli();
+});
+
+cargar();
+</script>
+</body>
+</html>

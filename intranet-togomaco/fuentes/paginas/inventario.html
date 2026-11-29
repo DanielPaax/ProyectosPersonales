@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Inventario · TOGOMA-CO</title>
+<style>
+@@CSS@@
+</style>
+</head>
+<body>
+<header id="cab" class="cab"></header>
+<nav id="suite" class="suite"></nav>
+<main id="app" class="wrap"></main>
+<script>
+@@COMUN@@
+</script>
+<script>
+iniciarPagina('inventario', 'Inventario · productos y existencias');
+
+const TIPOS = ['Producto', 'Insumo', 'Consumible', 'Servicio'];
+const MOTIVOS = ['Producción', 'Compra', 'Venta', 'Merma', 'Devolución', 'Ajuste de inventario', 'Inventario inicial', 'Otro'];
+const MASA = { g: 1, gr: 1, gramo: 1, gramos: 1, kg: 1000, kilo: 1000, kilos: 1000, kilogramo: 1000, kilogramos: 1000 };
+const esMasa = u => MASA[String(u || '').trim().toLowerCase()] !== undefined;
+const matLabel = m => m.material + (m.marca ? ' · ' + m.marca : '');
+const controla = p => p.tipo !== 'Servicio';
+
+let D = { productos: [], materiales: [], movs: null };
+let tab = 'productos', edit = null;
+
+async function cargar() {
+  setEstado('cargando');
+  try {
+    const d = await srv('inv_cargar');
+    D.productos = d.productos; D.materiales = d.materiales; D.movs = null; usuario = d.usuario;
+    setEstado('ok');
+  } catch (e) { setEstado(REMOTE ? 'error' : 'local', e.message); }
+  render();
+}
+
+function render() {
+  const tabs = [['productos', 'Productos'], ['existencias', 'Existencias'], ['movimientos', 'Movimientos']];
+  document.getElementById('app').innerHTML = `<div class="tabs">${tabs.map(([k, t]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${t}</button>`).join('')}</div>
+    <div id="cuerpo"></div>${pie()}`;
+  if (tab === 'productos') pintaProductos(); else if (tab === 'existencias') pintaExistencias(); else pintaMovimientos();
+}
+
+/* ---------- productos ---------- */
+function estadoStock(p) {
+  if (!controla(p)) return ['—', 'gray'];
+  if (p.existencia <= 0) return ['Sin existencia', 'bad'];
+  if (num(p.minimo) > 0 && p.existencia <= num(p.minimo)) return ['Bajo', 'warn'];
+  return ['OK', 'ok'];
+}
+
+function formProducto(p) {
+  const cats = [...new Set(D.productos.map(x => x.categoria).filter(Boolean))].sort();
+  const ed = !!p.id;
+  const mats = D.materiales.filter(m => esMasa(m.unidad)).map(m => ({ v: m.id, t: matLabel(m) + ' (' + m.unidad + ')' }));
+  const sinMat = !p.mat;
+  return `<div class="card"><h2>${ed ? 'Editar producto' : 'Alta de producto'}</h2>
+    <p class="hint">Este catálogo es único para toda la intranet: Ventas, Compras y la Calculadora usan estos mismos productos.</p>
+    <div class="grid">
+      ${campo('Código (si lo dejas vacío se asigna solo)', 'p_codigo', { valor: p.codigo, ph: 'PRD-0001' })}
+      ${campo('Nombre del producto *', 'p_nombre', { valor: p.nombre, cls: 's2' })}
+      ${campo('Tipo', 'p_tipo', { tipo: 'select', opts: TIPOS, valor: p.tipo || 'Producto' })}
+      ${campo('Categoría', 'p_categoria', { valor: p.categoria, list: 'dl_cat', ph: 'Ej. Llaveros, Muebles' })}
+      ${campo('Unidad', 'p_unidad', { valor: p.unidad || 'pza', list: 'dl_uni' })}
+      ${campo('Costo', 'p_costo', { tipo: 'number', valor: p.costo })}
+      ${campo('Precio de venta (sin IVA)', 'p_precio', { tipo: 'number', valor: p.precio })}
+      ${campo('Existencia mínima', 'p_minimo', { tipo: 'number', valor: p.minimo, ph: 'Avisa cuando baje a esta cantidad' })}
+      ${campo('Activo', 'p_activo', { tipo: 'select', opts: ['Sí', 'No'], valor: p.activo === false ? 'No' : 'Sí' })}
+    </div>
+    <div style="margin-top:10px">${campo('Descripción', 'p_descripcion', { valor: p.descripcion })}</div>
+    <datalist id="dl_cat">${cats.map(c => `<option>${esc(c)}</option>`).join('')}</datalist>
+    <datalist id="dl_uni"><option>pza</option><option>g</option><option>kg</option><option>m</option><option>m²</option><option>l</option><option>hoja</option><option>caja</option><option>servicio</option></datalist>
+    <details class="fab"${p.peso > 0 || p.mat || p.material ? ' open' : ''}><summary>Ficha de fabricación (impresión 3D) — opcional</summary>
+      <p class="hint" style="margin-top:8px">Si el producto se imprime en 3D, captura lo que lleva <b>una pieza</b>: la Calculadora usa estos datos para llenar sola la cotización.</p>
+      <div class="grid">
+        ${campo('Material del inventario de la calculadora', 'p_mat', { tipo: 'select', opts: mats, vacio: '— Otro / escribir —', valor: p.mat })}
+        ${campo('Material (si no está en la lista)', 'p_material', { valor: sinMat ? p.material : '' })}
+        ${campo('Costo por kg de ese material', 'p_c', { tipo: 'number', valor: sinMat ? p.c : '' })}
+        ${campo('Peso por pieza (g)', 'p_peso', { tipo: 'number', valor: p.peso || '' })}
+        ${campo('Tiempo de impresión: horas', 'p_h', { tipo: 'number', valor: p.h || '' })}
+        ${campo('Minutos', 'p_m', { tipo: 'number', valor: p.m || '' })}
+        ${campo('Largo (cm)', 'p_largo', { tipo: 'number', valor: p.largo })}
+        ${campo('Ancho (cm)', 'p_ancho', { tipo: 'number', valor: p.ancho })}
+        ${campo('Alto (cm)', 'p_alto', { tipo: 'number', valor: p.alto })}
+      </div>
+      <div style="margin-top:10px">${campo('Notas de fabricación', 'p_notas', { valor: p.notas })}</div>
+    </details>
+    <div class="actions"><button class="pri" data-a="guardar">${ed ? 'Guardar cambios' : 'Guardar producto'}</button>${ed ? '<button class="sm" data-a="cancelar">Cancelar</button>' : ''}</div></div>`;
+}
+
+function pintaProductos() {
+  document.getElementById('cuerpo').innerHTML = `${formProducto(edit || {})}
+    <div class="card" style="margin-top:16px"><h2>Catálogo de productos</h2>
+      <div class="toolbar">
+        ${campo('Buscar', 'q', { ph: 'Código, nombre o categoría' })}
+        ${campo('Tipo', 'ft', { tipo: 'select', opts: TIPOS, vacio: 'Todos' })}
+        ${campo('Estado', 'fa', { tipo: 'select', opts: ['Activos', 'Inactivos'], vacio: 'Todos', valor: 'Activos' })}
+        <div class="fin"><button class="sm" data-a="csvprod">Exportar CSV</button></div>
+      </div><div id="lista"></div></div>`;
+  pintaLista();
+}
+function pintaLista() {
+  const q = v('q'), ft = v('ft'), fa = v('fa');
+  const filas = D.productos.filter(p => coincide(q, p.codigo, p.nombre, p.categoria, p.descripcion) && (!ft || p.tipo === ft) &&
+    (!fa || (fa === 'Activos') === (p.activo !== false))).sort(por('codigo'));
+  document.getElementById('lista').innerHTML = tabla([
+    { h: 'Código', f: p => esc(p.codigo) },
+    { h: 'Producto', f: p => `<b>${esc(p.nombre)}</b>${p.categoria ? `<br><span class="mut">${esc(p.categoria)}</span>` : ''}${p.peso > 0 ? ' <span class="badge gray">ficha 3D</span>' : ''}` },
+    { h: 'Tipo', f: p => esc(p.tipo) }, { h: 'Unidad', f: p => esc(p.unidad) },
+    { h: 'Costo', cls: 'n', f: p => p.costo === '' ? '—' : money(p.costo) }, { h: 'Precio', cls: 'n', f: p => p.precio === '' ? '—' : money(p.precio) },
+    { h: 'Existencia', cls: 'n', f: p => controla(p) ? fq(p.existencia) : '—' },
+    { h: 'Estado', f: p => p.activo === false ? '<span class="badge gray">Inactivo</span>' : '<span class="badge ok">Activo</span>' },
+    { h: '', cls: 'ac', f: p => `<button class="sm" data-a="editar" data-id="${p.id}">Editar</button>${controla(p) ? `<button class="sm" data-a="mov" data-id="${p.id}">Movimiento</button>` : ''}<button class="sm del" data-a="eliminar" data-id="${p.id}">✕</button>` }
+  ], filas, { vacio: 'Todavía no hay productos con esos filtros. Da de alta el primero arriba.', fila: p => p.activo === false ? 'off' : '' });
+}
+function leerProducto() {
+  const n = id => { const x = v(id); return x === '' ? '' : num(x); };
+  const mat = D.materiales.find(x => String(x.id) === String(v('p_mat')));
+  return { id: edit ? edit.id : undefined, codigo: v('p_codigo').trim(), nombre: v('p_nombre').trim(), tipo: v('p_tipo'), categoria: v('p_categoria').trim(),
+    unidad: v('p_unidad').trim() || 'pza', costo: n('p_costo'), precio: n('p_precio'), minimo: n('p_minimo'), activo: v('p_activo') === 'Sí',
+    descripcion: v('p_descripcion').trim(), mat: mat ? mat.id : '', material: mat ? matLabel(mat) : v('p_material').trim(), c: mat ? '' : n('p_c'),
+    peso: n('p_peso'), h: n('p_h'), m: n('p_m'), largo: n('p_largo'), ancho: n('p_ancho'), alto: n('p_alto'), notas: v('p_notas').trim() };
+}
+
+/* ---------- existencias ---------- */
+function pintaExistencias() {
+  const prods = D.productos.filter(p => controla(p) && p.activo !== false);
+  const bajos = prods.filter(p => estadoStock(p)[1] === 'warn'), sin = prods.filter(p => estadoStock(p)[1] === 'bad');
+  const valor = prods.reduce((a, p) => a + Math.max(0, p.existencia) * num(p.costo), 0);
+  document.getElementById('cuerpo').innerHTML = `
+    <div class="kpis"><div class="kpi"><small>Productos con inventario</small><b>${prods.length}</b></div>
+      <div class="kpi g"><small>Valor del inventario (a costo)</small><b>${money(valor)}</b></div>
+      <div class="kpi o"><small>Con existencia baja</small><b>${bajos.length}</b></div>
+      <div class="kpi r"><small>Sin existencia</small><b>${sin.length}</b></div></div>
+    <div class="card" style="margin-top:16px"><h2>Existencias</h2>
+      <div class="toolbar">${campo('Buscar', 'q', { ph: 'Código o nombre' })}${campo('Mostrar', 'fe', { tipo: 'select', opts: ['Bajo', 'Sin existencia', 'OK'], vacio: 'Todo' })}
+        <div class="fin"><button class="sm" data-a="csvstock">Exportar CSV</button></div></div><div id="lista"></div></div>`;
+  pintaStock();
+}
+function pintaStock() {
+  const q = v('q'), fe = v('fe');
+  const filas = D.productos.filter(p => controla(p) && p.activo !== false && coincide(q, p.codigo, p.nombre) && (!fe || (estadoStock(p)[0] === fe))).sort(por('nombre'));
+  document.getElementById('lista').innerHTML = tabla([
+    { h: 'Código', f: p => esc(p.codigo) }, { h: 'Producto', f: p => `<b>${esc(p.nombre)}</b>` }, { h: 'Tipo', f: p => esc(p.tipo) },
+    { h: 'Existencia', cls: 'n', f: p => `<b>${fq(p.existencia)}</b> ${esc(p.unidad)}` }, { h: 'Mínimo', cls: 'n', f: p => p.minimo === '' ? '—' : fq(p.minimo) },
+    { h: 'Estado', f: p => { const [t, c] = estadoStock(p); return `<span class="badge ${c}">${t}</span>`; } },
+    { h: 'Costo', cls: 'n', f: p => p.costo === '' ? '—' : money(p.costo) }, { h: 'Valor', cls: 'n', f: p => money(Math.max(0, p.existencia) * num(p.costo)) },
+    { h: '', cls: 'ac', f: p => `<button class="sm" data-a="mov" data-id="${p.id}">Registrar movimiento</button>` }
+  ], filas, { vacio: 'No hay productos con esos filtros.' });
+}
+
+/* ---------- movimientos ---------- */
+async function pintaMovimientos() {
+  document.getElementById('cuerpo').innerHTML = `<div class="card"><h2>Movimientos de inventario</h2>
+    <p class="hint">Las compras recibidas suman al inventario y las ventas lo descuentan automáticamente; aquí también puedes registrar producción, mermas y ajustes.</p>
+    <div class="toolbar">${campo('Producto', 'fp', { tipo: 'select', opts: D.productos.filter(controla).sort(por('nombre')).map(p => ({ v: p.id, t: p.codigo + ' · ' + p.nombre })), vacio: 'Todos' })}
+      ${campo('Tipo', 'fm', { tipo: 'select', opts: ['Entrada', 'Salida', 'Ajuste'], vacio: 'Todos' })}${campo('Buscar', 'q', { ph: 'Motivo, referencia, notas' })}
+      <div class="fin"><button class="pri" data-a="mov">Registrar movimiento</button> <button class="sm" data-a="csvmov">Exportar CSV</button></div></div>
+    <div id="lista"><p class="mut">Cargando…</p></div></div>`;
+  if (D.movs === null) {
+    try { D.movs = await srv('inv_movimientos', 500); } catch (e) { D.movs = []; toast(e.message, 'err'); }
+  }
+  pintaMovs();
+}
+function pintaMovs() {
+  if (tab !== 'movimientos' || !document.getElementById('lista')) return;
+  const fp = v('fp'), fm = v('fm'), q = v('q');
+  const filas = (D.movs || []).filter(m => (!fp || String(m.productoId) === fp) && (!fm || m.tipo === fm) && coincide(q, m.producto, m.codigo, m.motivo, m.refFolio, m.notas));
+  document.getElementById('lista').innerHTML = tabla([
+    { h: 'Fecha', f: m => fechaFmt(m.fecha) }, { h: 'Producto', f: m => `<b>${esc(m.producto)}</b><br><span class="mut">${esc(m.codigo)}</span>` },
+    { h: 'Tipo', f: m => `<span class="badge ${m.cantidad >= 0 ? 'ok' : 'warn'}">${esc(m.tipo)}</span>` },
+    { h: 'Cantidad', cls: 'n', f: m => `<b>${m.cantidad > 0 ? '+' : ''}${fq(m.cantidad)}</b>` }, { h: 'Motivo', f: m => esc(m.motivo) },
+    { h: 'Referencia', f: m => esc(m.refFolio) || '—' }, { h: 'Notas', f: m => esc(m.notas) || '—' }, { h: 'Registró', f: m => `<span class="mut">${esc(m.creo)}</span>` },
+    { h: '', cls: 'ac', f: m => m.refTipo === 'manual' ? `<button class="sm del" data-a="delmov" data-id="${m.id}">✕</button>` : '' }
+  ], filas, { vacio: 'No hay movimientos con esos filtros.' });
+}
+
+function dialogoMov(productoId) {
+  const prods = D.productos.filter(p => controla(p) && p.activo !== false).sort(por('nombre'));
+  abrirDlg({
+    titulo: 'Registrar movimiento', ok: 'Registrar',
+    hint: 'Entrada y salida: captura la cantidad en positivo. Ajuste: captúrala con signo (negativo para restar).',
+    cuerpo: `<div class="grid">
+      ${campo('Producto *', 'm_prod', { tipo: 'select', opts: prods.map(p => ({ v: p.id, t: p.codigo + ' · ' + p.nombre + ' (' + fq(p.existencia) + ' ' + p.unidad + ')' })), vacio: 'Elige…', valor: productoId })}
+      ${campo('Tipo *', 'm_tipo', { tipo: 'select', opts: ['Entrada', 'Salida', 'Ajuste'], valor: 'Entrada' })}
+      ${campo('Cantidad *', 'm_cant', { tipo: 'number', min: -1e9 })}
+      ${campo('Motivo', 'm_motivo', { tipo: 'select', opts: MOTIVOS, valor: 'Producción' })}
+      ${campo('Fecha', 'm_fecha', { tipo: 'date', valor: hoy() })}
+      ${campo('Referencia', 'm_ref', { ph: 'Folio, orden…' })}</div>
+      <div style="margin-top:10px">${campo('Notas', 'm_notas')}</div>`,
+    onOk: async () => {
+      const m = { productoId: v('m_prod'), tipo: v('m_tipo'), cantidad: num(v('m_cant')), motivo: v('m_motivo'), fecha: v('m_fecha'), refFolio: v('m_ref'), notas: v('m_notas') };
+      const r = await srv('inv_registrarMovimiento', m);
+      const p = D.productos.find(x => String(x.id) === String(m.productoId)); if (p) p.existencia = r.existencia;
+      D.movs = null; toast('Movimiento registrado'); render();
+    }
+  });
+}
+
+/* ---------- eventos ---------- */
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-tab],[data-a]'); if (!t) return;
+  if (t.dataset.tab) { tab = t.dataset.tab; edit = null; render(); return; }
+  const a = t.dataset.a, id = t.dataset.id, p = D.productos.find(x => String(x.id) === String(id));
+  try {
+    if (a === 'guardar') {
+      const prod = leerProducto(); setEstado('guardando');
+      const sv = await srv('inv_guardarProducto', prod);
+      upsert(D.productos, sv); edit = null; setEstado('ok'); toast(`Producto guardado (${sv.codigo})`); render();
+    } else if (a === 'cancelar') { edit = null; render(); }
+    else if (a === 'editar' && p) { edit = p; tab = 'productos'; render(); window.scrollTo(0, 0); }
+    else if (a === 'eliminar' && p && confirm(`¿Eliminar «${p.nombre}»? Si ya tiene movimientos o ventas, el sistema te pedirá desactivarlo en su lugar.`)) {
+      await srv('inv_eliminarProducto', p.id); D.productos = D.productos.filter(x => x !== p); toast('Producto eliminado'); render();
+    } else if (a === 'mov') dialogoMov(id);
+    else if (a === 'delmov' && confirm('¿Eliminar este movimiento manual? La existencia se recalculará.')) {
+      await srv('inv_eliminarMovimiento', id); await cargar(); tab = 'movimientos'; render();
+    } else if (a === 'csvprod') csv('productos.csv', ['Código', 'Producto', 'Tipo', 'Categoría', 'Unidad', 'Costo', 'Precio', 'Existencia', 'Mínimo', 'Activo', 'Material', 'Peso (g)', 'Horas', 'Minutos', 'Largo', 'Ancho', 'Alto'],
+      D.productos.map(p => [p.codigo, p.nombre, p.tipo, p.categoria, p.unidad, p.costo, p.precio, p.existencia, p.minimo, p.activo === false ? 'No' : 'Sí', p.material, p.peso, p.h, p.m, p.largo, p.ancho, p.alto]));
+    else if (a === 'csvstock') csv('existencias.csv', ['Código', 'Producto', 'Existencia', 'Unidad', 'Mínimo', 'Costo', 'Valor'],
+      D.productos.filter(p => controla(p) && p.activo !== false).map(p => [p.codigo, p.nombre, p.existencia, p.unidad, p.minimo, p.costo, r2(Math.max(0, p.existencia) * num(p.costo))]));
+    else if (a === 'csvmov') csv('movimientos.csv', ['Fecha', 'Código', 'Producto', 'Tipo', 'Cantidad', 'Motivo', 'Referencia', 'Notas'], (D.movs || []).map(m => [m.fecha, m.codigo, m.producto, m.tipo, m.cantidad, m.motivo, m.refFolio, m.notas]));
+  } catch (err) { setEstado('ok'); toast(err.message, 'err'); }
+});
+document.addEventListener('input', e => {
+  if (['q', 'ft', 'fa', 'fe', 'fp', 'fm'].includes(e.target.id)) { if (tab === 'productos') pintaLista(); else if (tab === 'existencias') pintaStock(); else pintaMovs(); }
+});
+
+cargar();
+</script>
+</body>
+</html>
