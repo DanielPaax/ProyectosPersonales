@@ -177,7 +177,7 @@
 
 <script>
 /* ===================== ERP: utilidades ===================== */
-var ERPUI_BUILD = 'v2026-11-28.1 · supervisor de negociaciones';
+var ERPUI_BUILD = 'v2026-12-01.1 · duplicar partida';
 var E = { init: null, lk: null, cat: {}, vista: '', cache: {}, filtro: {} };
 
 /* ---------- rapidez: tiempos por accion, memoria por vista (se muestra lo ultimo visto al instante y se refresca por detras) ---------- */
@@ -506,10 +506,22 @@ function partidaHtml(l, bloq){
     '<td><input data-c="Cantidad" type="number" step="1" value="' + esc(l.Cantidad || 1) + '"></td>' +
     '<td><input data-c="PrecioM2" type="number" step="0.01" value="' + esc(l.PrecioM2 || '') + '" data-man="' + (l.PrecioManual && l.PrecioManual !== 'PZ' ? '1' : '') + '" title="Precio por la unidad elegida: (material + tinta + acabados) ÷ 0.60. Si lo cambias a mano se usa tal cual."></td>' +
     '<td><input data-c="PrecioUnit" type="number" step="0.01" value="' + esc(l.PrecioUnit || '') + '" data-man="' + (l.PrecioManual === 'PZ' ? '1' : '') + '" title="Precio por pieza (importe ÷ cantidad). Si lo cambias, el importe = precio × cantidad y se ajusta el precio por unidad de medida; el ancho, alto y m² no cambian."></td>' +
-    '<td class="n imp">' + $m(l.Importe || 0) + '</td><td>' + (bloq ? '' : '<button type="button" class="erp-btn chico rojo" onclick="this.closest(\'tbody\').remove();cotRecalc()">×</button>') + '</td></tr>' +
+    '<td class="n imp">' + $m(l.Importe || 0) + '</td><td style="white-space:nowrap">' + (bloq ? '' : '<button type="button" class="erp-btn chico sec" title="Duplicar partida (copia idéntica debajo)" onclick="cotDup(this)">⧉</button> <button type="button" class="erp-btn chico rojo" title="Quitar partida" onclick="this.closest(\'tbody\').remove();cotRecalc()">×</button>') + '</td></tr>' +
     '<tr class="opc"><td colspan="10"><div class="opts"><span><label>Impresión</label><select data-c="Impresion">' + eOpts(imps, imp, false) + '</select></span>' +
     '<span class="uvx" style="' + (uv ? '' : 'display:none') + '"><label><input type="checkbox" data-c="TintaBlanca"' + (l.TintaBlanca ? ' checked' : '') + '> Tinta blanca</label> <label><input type="checkbox" data-c="Barniz"' + (l.Barniz ? ' checked' : '') + '> Barniz a registro</label></span>' +
     ac + '<span class="det">' + esc(l.Detalle || '') + '</span><span class="perr"></span></div></td></tr></tbody>';
+}
+/* Duplica una partida: copia material, medidas, cantidad, impresion, tinta, acabados (con sus parametros), unidad elegida y precios capturados a mano. */
+function cotDup(btn){
+  var tb = btn.closest('tbody'), l = leePartida(tb), g = function(c){ return tb.querySelector('[data-c=' + c + ']'); };
+  l.TintaBlanca = l.TintaBlanca === 'SI'; l.Barniz = l.Barniz === 'SI';
+  var nuevo = document.createElement('table'); nuevo.innerHTML = partidaHtml(l);
+  var cp = nuevo.querySelector('tbody'); tb.parentNode.insertBefore(cp, tb.nextSibling);
+  var gc = function(c){ return cp.querySelector('[data-c=' + c + ']'); };
+  if (g('Unidad').dataset.u) { gc('Unidad').dataset.u = '1'; }
+  cotRecalc();
+  var q = gc('Cantidad'); if (q) { q.focus(); q.select(); }
+  ptToast('Partida duplicada: ajusta lo que cambie (por ejemplo la cantidad).');
 }
 function leePartida(tb){
   var o = {}, g = function(c){ return tb.querySelector('[data-c=' + c + ']'); };
