@@ -189,7 +189,7 @@ const ACTIONS = {
   facturas: a_facturas, facturaDetalle: a_facturaDetalle, saveFactura: a_saveFactura, cancelarFactura: a_cancelarFactura, registrarCobro: a_registrarCobro,
   reporteVentas: a_reporteVentas, catalogosProd: a_catalogosProd, produccionODP: a_produccionODP, registrarProduccion: a_registrarProduccion,
   negociaciones: a_negociaciones, negDetalle: a_negDetalle, saveNeg: a_saveNeg, moveNeg: a_moveNeg, perdidoNeg: a_perdidoNeg, negLigarCot: a_negLigarCot,
-  negComentar: a_negComentar, negSubir: a_negSubir, negSubirInicio: a_negSubirInicio, negSubirParte: a_negSubirParte, negArchivo: a_negArchivo, negEliminarArchivo: a_negEliminarArchivo,
+  negComentar: a_negComentar, negSubir: a_negSubir, negSubirInicio: a_negSubirInicio, negSubirParte: a_negSubirParte, negArchivo: a_negArchivo, odpsLibres: a_odpsLibres, negLigarODP: a_negLigarODP, odpLigarCot: a_odpLigarCot, negEliminarArchivo: a_negEliminarArchivo,
   armadoMateriales: a_armadoMateriales, armadoCosto: a_armadoCosto,
   savePagoNeg: a_savePagoNeg, negSubirPago: a_negSubirPago, comisiones: a_comisiones, comMover: a_comMover, comCliente: a_comCliente,
   actividades: a_actividades, actDetalle: a_actDetalle, saveAct: a_saveAct, moveAct: a_moveAct, actChecklist: a_actChecklist, delAct: a_delAct,
@@ -1702,7 +1702,7 @@ function claseAccion(accion, p) {
     case 'saveTarifa': return existe('MaterialOriginal') ? 3 : 2;
     case 'saveSeg': case 'aprobarCot': case 'consumir': case 'agregarCosto': case 'saveFactura': case 'registrarCobro': case 'saveCompra': case 'registrarPago':
     case 'conteo': case 'registrarProduccion': return 2;
-    case 'saveNeg': case 'moveNeg': case 'perdidoNeg': case 'negLigarCot': case 'negComentar': case 'negSubir': case 'negSubirInicio': case 'negSubirParte': case 'negEliminarArchivo': return 2;
+    case 'saveNeg': case 'moveNeg': case 'perdidoNeg': case 'negLigarCot': case 'negComentar': case 'negSubir': case 'negSubirInicio': case 'negSubirParte': case 'negEliminarArchivo': case 'negLigarODP': case 'odpLigarCot': return 2;
     case 'notifLeer': return 1;
     case 'savePagoNeg': case 'negSubirPago': case 'comMover': case 'comCliente': case 'saveAct': case 'moveAct': case 'actChecklist': case 'delAct': case 'actComentar': case 'actSubir': return 2;
     default: return 3;   // aprobarCot, devolver, anular*, cancelar*, deleteTarifa, saveUsuario, saveConfig...
@@ -2112,7 +2112,7 @@ function importarHistorico(opts) {
 }
 
 // ==================== EJECUCION ====================
-const LECTURAS = { arranque: 1, version: 1, acabados: 1, usoTarifa: 1, cotCalcular: 1, tarifas: 1, init: 1, lookups: 1, dashboard: 1, clientes: 1, proveedores: 1, materiales: 1, kardex: 1, conteos: 1, compras: 1, compraDetalle: 1,
+const LECTURAS = { odpsLibres: 1, arranque: 1, version: 1, acabados: 1, usoTarifa: 1, cotCalcular: 1, tarifas: 1, init: 1, lookups: 1, dashboard: 1, clientes: 1, proveedores: 1, materiales: 1, kardex: 1, conteos: 1, compras: 1, compraDetalle: 1,
   cotizaciones: 1, cotDetalle: 1, seguimiento: 1, odps: 1, odpDetalle: 1, facturas: 1, facturaDetalle: 1, reporteVentas: 1, usuarios: 1, config: 1,
   pdfCot: 1, pdfODP: 1, catalogosProd: 1, produccionODP: 1, negociaciones: 1, negDetalle: 1, negArchivo: 1, notifs: 1, armadoMateriales: 1, armadoCosto: 1, comisiones: 1, actividades: 1, actDetalle: 1, actArchivo: 1 };
 const SIN_CANDADO = { registrarProduccion: 1 };
@@ -2360,6 +2360,78 @@ function a_perdidoNeg(u, p) {
 }
 
 /** Una cotizacion creada o editada desde/para una negociacion mantiene su monto al dia. */
+// ---- Ligar una ODP que ya existe con una negociacion (y su cotizacion) ----
+/** ODP que se pueden ligar: sin negociacion (y, con sinCot, sin cotizacion). Las cargadas del historial ya estan ligadas a su negociacion. */
+function a_odpsLibres(u, p) {
+  needAny_(u, ['neg', 'neg_ver', 'odp_ver', 'crm', 'crm_ver']);
+  const usadas = {}; read_('Negociaciones').forEach(function (n) { if (str_(n.ODP)) usadas[str_(n.ODP)] = 1; });
+  const sinCot = !!(p && p.sinCot), vp = vePrecio_(u);
+  return read_('ODP').filter(function (o) {
+    if (o.Estatus === 'Cancelada' || esHistorica_(o)) return false;
+    if (!(p && p.sinNeg === false) && usadas[str_(o.Folio)]) return false;
+    return !sinCot || !str_(o.Cotizacion);
+  }).map(function (o) { return { Folio: o.Folio, Fecha: str_(o.Fecha).slice(0, 10), Cliente: o.Cliente, Descripcion: str_(o.Proyecto) || str_(o.Descripcion), Estatus: o.Estatus, Cotizacion: str_(o.Cotizacion), Precio: vp ? num_(o.PrecioVenta) : null }; }).reverse().slice(0, 400);
+}
+function negDeOdp_(folio) { return read_('Negociaciones').filter(function (n) { return str_(n.ODP) === str_(folio); })[0] || null; }
+/** Deja ligados los tres: negociacion, cotizacion y ODP (cada uno solo con lo que aun no tiene). */
+function ligaTrio_(n, o, c, u) {
+  if (c) {
+    const ch = {}; if (str_(c.ODP) !== str_(o.Folio)) { ch.ODP = o.Folio; ch.Estatus = 'Aprobada'; } if (n && str_(c.NegociacionID) !== str_(n.ID)) ch.NegociacionID = n.ID;
+    if (Object.keys(ch).length) update_('Cotizaciones', c, ch);
+    if (str_(o.Cotizacion) !== str_(c.Folio)) update_('ODP', o, { Cotizacion: c.Folio });
+  }
+  if (n) {
+    const ch2 = { ODP: o.Folio, ActualizadoEn: hoy_() };
+    if (c && str_(n.Cotizacion) !== str_(c.Folio)) { ch2.Cotizacion = c.Folio; if (!num_(n.Monto) || !str_(n.Cotizacion)) ch2.Monto = num_(c.Subtotal); }
+    else if (!num_(n.Monto) && num_(o.PrecioVenta)) ch2.Monto = num_(o.PrecioVenta);
+    if (negIdx_(n.Etapa) < NEG_IDX_APROBADO) { ch2.Etapa = NEG_ETAPAS[NEG_IDX_APROBADO]; ch2.EtapaDesde = hoy_(); }
+    negHist_(n, 'Se ligó la ' + o.Folio + (c ? ' (cotización ' + c.Folio + ')' : ''), u);
+    update_('Negociaciones', n, ch2);
+    negMsgSistema_(u, n, 'Se ligó la orden de producción ' + o.Folio + (c ? ' con la cotización ' + c.Folio : '') + '.');
+    negNotifica_([n.ResponsableEmail], u, 'ODP ligada a tu negociación', 'Se ligó la ' + o.Folio + ' a «' + n.Nombre + '».', n.ID);
+  }
+}
+/** Desde la negociacion: liga una ODP existente. La negociacion no debe tener ODP; puede tener una cotizacion viva (sin ODP). */
+function a_negLigarODP(u, p) {
+  need_(u, 'neg');
+  const n = mustFind_('Negociaciones', 'ID', p.ID, 'Negociación'), o = mustFind_('ODP', 'Folio', p.Folio, 'ODP');
+  if (esHistorica_(n) || esHistorica_(o)) throw new Error('Las negociaciones y ODP históricas ya vienen ligadas entre sí.');
+  if (str_(n.ODP)) throw new Error('La negociación ya tiene la ' + n.ODP + '.');
+  if (n.Etapa === NEG_PERDIDO) throw new Error('La negociación está PERDIDA: reábrela primero.');
+  if (o.Estatus === 'Cancelada') throw new Error('La ' + o.Folio + ' está cancelada.');
+  const otra = negDeOdp_(o.Folio); if (otra) throw new Error('La ' + o.Folio + ' ya está ligada a la negociación ' + otra.ID + ' (' + otra.Nombre + ').');
+  let c = str_(n.Cotizacion) ? find_('Cotizaciones', 'Folio', n.Cotizacion) : null;
+  if (c && str_(c.ODP) && str_(c.ODP) !== str_(o.Folio)) throw new Error('La cotización ' + c.Folio + ' de la negociación ya generó la ' + c.ODP + '.');
+  if (c && c.Estatus === 'Rechazada') throw new Error('La cotización ' + c.Folio + ' está rechazada. Quítala o crea otra antes de ligar la ODP.');
+  if (c) {   // la ODP no puede venir de otra cotizacion distinta
+    if (str_(o.Cotizacion) && str_(o.Cotizacion) !== str_(c.Folio)) throw new Error('La ' + o.Folio + ' viene de la cotización ' + o.Cotizacion + ', distinta a la de la negociación (' + c.Folio + ').');
+  } else if (str_(o.Cotizacion)) {   // la negociacion no tiene cotizacion: se liga la de la ODP
+    c = find_('Cotizaciones', 'Folio', o.Cotizacion);
+    if (c && str_(c.NegociacionID) && str_(c.NegociacionID) !== str_(n.ID)) throw new Error('La cotización ' + c.Folio + ' de esa ODP ya está ligada a la negociación ' + c.NegociacionID + '.');
+  }
+  ligaTrio_(n, o, c || null, u);
+  return negOut_(find_('Negociaciones', 'ID', n.ID));
+}
+/** Desde la ODP (o la cotizacion): liga una cotizacion a una ODP que no tiene. Si alguna de las dos ya tiene negociacion, se ligan juntas. */
+function a_odpLigarCot(u, p) {
+  needAny_(u, ['odp', 'crm']);
+  const o = mustFind_('ODP', 'Folio', p.Folio, 'ODP'), c = mustFind_('Cotizaciones', 'Folio', p.Cot, 'Cotización');
+  if (esHistorica_(o)) throw new Error('Las ODP históricas ya vienen ligadas.');
+  if (str_(o.Cotizacion)) throw new Error('La ' + o.Folio + ' ya viene de la cotización ' + o.Cotizacion + '.');
+  if (str_(c.ODP)) throw new Error('La cotización ' + c.Folio + ' ya generó la ' + c.ODP + '.');
+  if (c.Estatus === 'Rechazada') throw new Error('La cotización ' + c.Folio + ' está rechazada.');
+  if (o.Estatus === 'Cancelada') throw new Error('La ' + o.Folio + ' está cancelada.');
+  const nO = negDeOdp_(o.Folio), nC = str_(c.NegociacionID) ? find_('Negociaciones', 'ID', c.NegociacionID) : null;
+  if (nO && nC && nO.ID !== nC.ID) throw new Error('La ODP está ligada a la negociación ' + nO.ID + ' y la cotización a la ' + nC.ID + ': no se pueden juntar.');
+  const n = nO || nC;
+  if (n && str_(n.ODP) && str_(n.ODP) !== str_(o.Folio)) throw new Error('La negociación ' + n.ID + ' ya tiene la ' + n.ODP + '.');
+  if (n && nC && str_(n.Cotizacion) && str_(n.Cotizacion) !== str_(c.Folio)) throw new Error('La negociación ' + n.ID + ' ya tiene la cotización ' + n.Cotizacion + '.');
+  if (n && !nC && str_(n.Cotizacion) && str_(n.Cotizacion) !== str_(c.Folio)) throw new Error('La negociación ' + n.ID + ' de esa ODP ya tiene la cotización ' + n.Cotizacion + '.');
+  if (n && n.Etapa === NEG_PERDIDO) throw new Error('La negociación ' + n.ID + ' está PERDIDA: reábrela primero.');
+  ligaTrio_(n, o, c, u);
+  return { Folio: o.Folio, Cotizacion: c.Folio, Negociacion: n ? n.ID : '' };
+}
+
 function negSincronizaCot_(c, u, nueva) {
   const n = find_('Negociaciones', 'ID', c.NegociacionID);
   if (!n) return;

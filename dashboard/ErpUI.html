@@ -177,7 +177,7 @@
 
 <script>
 /* ===================== ERP: utilidades ===================== */
-var ERPUI_BUILD = 'v2026-12-01.1 · duplicar partida';
+var ERPUI_BUILD = 'v2026-12-02.1 · ligar ODP y cotización';
 var E = { init: null, lk: null, cat: {}, vista: '', cache: {}, filtro: {} };
 
 /* ---------- rapidez: tiempos por accion, memoria por vista (se muestra lo ultimo visto al instante y se refresca por detras) ---------- */
@@ -574,6 +574,7 @@ function cotForm(folio, pre, after){
     var pcts = (E.init.cat.DESCUENTOS_COT || [0, 5, 10, 15, 20, 25]).map(function(x){ return { v: x, t: x + '%' }; });
     var pie = '<button class="erp-btn sec" id="cotPdf"' + (folio ? '' : ' disabled') + '>PDF</button>' +
       (folio && !c.NegociacionID && P('neg') ? '<button class="erp-btn sec" id="cotLigar" type="button">Ligar a negociación</button>' : '') +
+      (folio && !c.ODP && c.Estatus !== 'Rechazada' && PA(['odp', 'crm']) ? '<button class="erp-btn sec" id="cotLigarOdp" type="button" title="Liga esta cotización a una ODP que ya existe">Ligar a ODP existente</button>' : '') +
       (!bloq && folio ? '<button class="erp-btn nar" id="cotAprobar">Aprobar → crear ODP</button>' : '') + (!bloq ? '<button class="erp-btn" id="cotGuardar">Guardar</button>' : '');
     var w = ventana(folio ? 'Cotización ' + esc(folio) + ' ' + ePill(c.Estatus) : 'Nueva cotización',
       (c.NegociacionID ? '<div class="erp-err" style="background:var(--azul-t);color:var(--azul)">Ligada a la negociación <b>' + esc(c.NegociacionID) + '</b>. <a href="#" onclick="ngAbre(\'' + esc(c.NegociacionID) + '\');return false" style="color:var(--naranja-d);font-weight:700">Abrir negociación</a></div>' : '') +
@@ -625,6 +626,7 @@ function cotForm(folio, pre, after){
     };
     var bg = w.el.querySelector('#cotGuardar');
     if (bg) { bg.onclick = function(){ eGuardar(bg, function(){ return erp('saveCot', recoge()); }).then(function(rc){ w.cerrar(); ptToast('Cotización guardada.'); if (after) { after(rc); } else if (E.vista === 'cotizaciones') { vCotizaciones(eq('erpMain')); } }, function(){}); }; }
+    var blo = w.el.querySelector('#cotLigarOdp'); if (blo) { blo.onclick = function(){ cotLigarOdpForm(folio, function(){ w.cerrar(); vCotizaciones(eq('erpMain')); }); }; }
     var bl = w.el.querySelector('#cotLigar'); if (bl) { bl.onclick = function(){ ngLigarForm(folio, function(){ w.cerrar(); vCotizaciones(eq('erpMain')); }); }; }
     var bp = w.el.querySelector('#cotPdf'); if (bp && folio) { bp.onclick = function(){ pdfBtn('pdfCot', folio, bp); }; }
     var ba = w.el.querySelector('#cotAprobar');
@@ -781,6 +783,7 @@ function ngAbre(id, etapa){
     '<div id="ngPH" style="display:none"><div class="ng-lista" id="ngLH"></div></div><div id="ngPP" style="display:none"></div><p class="erp-vacio" id="ngNota" style="display:none">Guarda la negociación para habilitar comentarios y archivos.</p></div></div>',
     (!perd && puede ? '<button type="button" class="erp-btn" id="ngPerd" style="background:var(--rojo);color:#fff;margin-right:auto"' + (n ? '' : ' disabled title="Guarda primero la negociación"') + '>PERDIDO</button>' : '') +
     (perd && puede ? '<button type="button" class="erp-btn sec" id="ngReab" style="margin-right:auto">Reabrir</button>' : '') +
+    '<button type="button" class="erp-btn sec" id="ngLigOdp" style="display:none" title="Liga una ODP que ya existe (sin negociación) a esta negociación">Ligar ODP existente</button>' +
     '<button type="button" class="erp-btn ver" id="ngCot" style="display:none"></button>' +
     (puede && dueno ? '<button type="button" class="erp-btn" id="ngGuardar">Guardar</button>' : ''), true);
   NG.w = w;
@@ -826,6 +829,8 @@ function ngPanel(){
   ['ngPC', 'ngPA', 'ngPH', 'ngPP'].forEach(function(k){ eq(k).style.display = 'none'; });
   if (hay) { eq({ c: 'ngPC', a: 'ngPA', h: 'ngPH', p: 'ngPP' }[NG.tab]).style.display = ''; if (NG.tab === 'p') { ngPagoPinta(); } }
   eq('ngNC').textContent = hay && n.comentarios ? '(' + n.comentarios + ')' : ''; eq('ngNA').textContent = hay && n.archivos ? '(' + n.archivos + ')' : '';
+  var bo = eq('ngLigOdp');
+  if (bo) { var okO = hay && P('neg') && !n.ODP && n.Etapa !== NG.d.perdido && n.Origen !== 'IMPORTADA'; bo.style.display = okO ? '' : 'none'; bo.onclick = ngLigarOdp; }
   var bc = eq('ngCot');
   if (!hay && P('neg')) { bc.style.display = ''; bc.className = 'erp-btn ver'; bc.textContent = 'Crear cotización'; bc.onclick = ngCotizar; }
   else if (hay && P('neg') && n.Etapa !== NG.d.perdido) {
@@ -986,6 +991,57 @@ function ngCotizar(){
 }
 function ngRefresca(id){
   return erp('negociaciones').then(function(d){ NG.d = d; if (E.vista === 'negociaciones' && eq('ngTab')) { ngPinta(); } if (NG.cur && NG.cur.ID === id) { NG.cur = ngBusca(id); ngCargaDetalle(); } });
+}
+/* ---------- ligar ODP / cotizacion existentes ---------- */
+/** Ventana para elegir una fila de una lista con buscador. filas: [{ v, t: [celdas], q: texto de busqueda }]. */
+function elegirFila(titulo, ayuda, heads, filas, textoBoton, alElegir){
+  var w = ventana(titulo, '<p class="erp-sub">' + ayuda + '</p><input id="elQ" placeholder="Buscar…" style="width:100%;margin-bottom:8px"><div class="erp-scroll" style="max-height:48vh"><table class="erp-tabla"><thead><tr><th></th>' +
+    heads.map(function(h){ return '<th>' + esc(h) + '</th>'; }).join('') + '</tr></thead><tbody id="elT"></tbody></table></div>', '<button type="button" class="erp-btn" id="elOk" disabled>' + esc(textoBoton) + '</button>', true);
+  var sel = '';
+  var pinta = function(){
+    var q = (eq('elQ').value || '').toLowerCase();
+    eq('elT').innerHTML = filas.filter(function(f){ return !q || f.q.toLowerCase().indexOf(q) >= 0; }).slice(0, 200).map(function(f){
+      return '<tr class="clic" data-v="' + esc(f.v) + '"><td><input type="radio" name="elR"' + (f.v === sel ? ' checked' : '') + '></td>' + f.t.map(function(c){ return '<td>' + c + '</td>'; }).join('') + '</tr>'; }).join('') || '<tr><td colspan="' + (heads.length + 1) + '" class="erp-vacio">Sin resultados.</td></tr>';
+  };
+  eq('elQ').oninput = pinta; pinta();
+  eq('elT').onclick = function(ev){ var tr = ev.target.closest('tr[data-v]'); if (!tr) { return; } sel = tr.getAttribute('data-v'); tr.querySelector('input').checked = true; eq('elOk').disabled = false; };
+  eq('elOk').onclick = function(){ var b = this; eGuardar(b, function(){ return alElegir(sel); }).then(function(){ w.cerrar(); }, function(){}); };
+  return w;
+}
+function ngLigarOdp(){
+  var n = NG.cur; if (!n) { return; }
+  erp('odpsLibres', {}).then(function(l){
+    if (!l.length) { return ptToast('No hay ODP sin negociación para ligar.'); }
+    var vp = E.init.cfg.VE_PRECIO;
+    elegirFila('Ligar una ODP existente a ' + esc(n.ID), 'Solo aparecen las ODP que todavía no tienen negociación.' + (n.Cotizacion ? ' La cotización <b>' + esc(n.Cotizacion) + '</b> de esta negociación quedará ligada a la ODP que elijas.' : ' Si la ODP viene de una cotización, esa cotización también se liga a la negociación.'),
+      ['ODP', 'Fecha', 'Cliente', 'Proyecto', 'Estatus', 'Cotización'].concat(vp ? ['Precio'] : []),
+      l.map(function(o){ return { v: o.Folio, q: [o.Folio, o.Cliente, o.Descripcion, o.Cotizacion].join(' '), t: [esc(o.Folio), fFecha(o.Fecha), esc(o.Cliente), esc(o.Descripcion), esc(o.Estatus), esc(o.Cotizacion || '—')].concat(vp ? [$m(o.Precio)] : []) }; }),
+      'Ligar ODP', function(folio){
+        return erp('negLigarODP', { ID: n.ID, Folio: folio }).then(function(r){
+          var x = ngBusca(n.ID); if (x) { Object.assign(x, r); } Object.assign(NG.cur, r);
+          ptToast('ODP ' + folio + ' ligada a la negociación.'); if (NG.w) { NG.w.cerrar(); NG.w = null; } NG.cur = null; ngAbre(n.ID); if (eq('ngTab')) { ngPinta(); }
+        });
+      });
+  }, function(e){ ptToast(e.message); });
+}
+function odpLigarCotForm(folioOdp, listo){
+  erp('cotizaciones').then(function(rows){
+    var vivas = rows.filter(function(c){ return !c.ODP && c.Estatus !== 'Rechazada'; });
+    if (!vivas.length) { return ptToast('No hay cotizaciones vivas sin ODP.'); }
+    elegirFila('Ligar una cotización a la ' + esc(folioOdp), 'Solo aparecen cotizaciones vivas (sin ODP). Al ligarla queda Aprobada con esta ODP' + ' y, si tiene negociación, la negociación también queda ligada.',
+      ['Folio', 'Fecha', 'Cliente', 'Proyecto', 'Subtotal', 'Negociación'],
+      vivas.map(function(c){ return { v: c.Folio, q: [c.Folio, c.Cliente, c.Proyecto, c.Descripcion].join(' '), t: [esc(c.Folio), fFecha(c.Fecha), esc(c.Cliente), esc(c.Proyecto || c.Descripcion), $m(c.Subtotal), esc(c.NegociacionID || '—')] }; }),
+      'Ligar cotización', function(cot){ return erp('odpLigarCot', { Folio: folioOdp, Cot: cot }).then(function(){ ptToast('Cotización ' + cot + ' ligada a la ' + folioOdp + '.'); recargaLookups(); listo(); }); });
+  }, function(e){ ptToast(e.message); });
+}
+function cotLigarOdpForm(folioCot, listo){
+  erp('odpsLibres', { sinCot: true, sinNeg: false }).then(function(l){
+    if (!l.length) { return ptToast('No hay ODP sin cotización para ligar.'); }
+    elegirFila('Ligar ' + esc(folioCot) + ' a una ODP existente', 'Solo aparecen ODP sin cotización. La cotización queda Aprobada con esa ODP y, si alguna tiene negociación, se ligan juntas.',
+      ['ODP', 'Fecha', 'Cliente', 'Proyecto', 'Estatus'],
+      l.map(function(o){ return { v: o.Folio, q: [o.Folio, o.Cliente, o.Descripcion].join(' '), t: [esc(o.Folio), fFecha(o.Fecha), esc(o.Cliente), esc(o.Descripcion), esc(o.Estatus)] }; }),
+      'Ligar a esta ODP', function(odp){ return erp('odpLigarCot', { Folio: odp, Cot: folioCot }).then(function(){ ptToast('Cotización ' + folioCot + ' ligada a la ' + odp + '.'); recargaLookups(); listo(); }); });
+  }, function(e){ ptToast(e.message); });
 }
 function ngLigarForm(folio, listo){
   erp('negociaciones').then(function(d){
@@ -1936,6 +1992,7 @@ function vOdpDet(m, folio){
     h += '<div class="erp-kpis">' + kpi('m² vendidos', $n(o.M2Vendidos)) + (o.M2Usados !== undefined ? kpi('m² usados', $n(o.M2Usados)) : '') + (vp ? kpi('Venta', $m(o.Facturado > 0 ? o.Facturado : o.PrecioVenta)) : '') +
       (vc ? kpi('Costo', $m(o.CostoTotal)) + kpi('Utilidad', $m(o.Utilidad)) + kpi('Margen', o.CostoTotal ? $p(o.Margen) : '—', o.CostoTotal && o.Margen < (E.init.cfg.MARGEN_MINIMO || 0)) + kpi('Merma', o.M2Usados ? $p(o.MermaPct) : '—', o.MermaPct > (E.init.cfg.MERMA_ALERTA || 1)) : '') + '</div>';
     h += '<div class="erp-bar"><button class="erp-btn sec" id="dPdf" type="button">PDF de la ODP</button>' + (PA(['odp', 'crm']) ? '<button class="erp-btn sec" id="dEdit" type="button">Editar datos y partidas</button>' : '') +
+      (PA(['odp', 'crm']) && !o.Cotizacion && o.Origen !== 'IMPORTADA' ? '<button class="erp-btn sec" id="dLigCot" type="button" title="Liga una cotización viva a esta ODP">Ligar cotización</button>' : '') +
       (PA(['odp', 'crm']) ? '<select id="dEst">' + eOpts(E.init.cat.EST_ODP, o.Estatus, false) + '</select><button class="erp-btn" id="dEstG" type="button">Cambiar estatus</button>' : '') + '</div>';
     // partidas
     h += '<div class="erp-card"><h3>Partidas</h3>' + (d.lineas.length ? '<div class="erp-scroll"><table class="erp-tabla"><thead><tr><th>#</th><th class="n">Piezas</th><th class="n">Ancho</th><th class="n">Alto</th><th class="n">m²</th><th>Material</th><th>Máquina</th><th>Archivo</th><th>Acabados</th></tr></thead><tbody>' +
@@ -1963,6 +2020,7 @@ function vOdpDet(m, folio){
     var q = function(id){ return m.querySelector(id); };
     q('#dPdf').onclick = function(){ pdfBtn('pdfODP', folio, this); };
     if (q('#dEdit')) { q('#dEdit').onclick = function(){ odpForm(folio, d); }; }
+    if (q('#dLigCot')) { q('#dLigCot').onclick = function(){ odpLigarCotForm(folio, function(){ vOdpDet(m, folio); }); }; }
     if (q('#dEstG')) { var be = q('#dEstG'); be.onclick = function(){ eGuardar(be, function(){ return erp('saveODP', { Folio: folio, Estatus: q('#dEst').value }); }).then(function(){ ptToast('Estatus actualizado.'); recargaLookups(); vOdpDet(m, folio); }, function(){}); }; }
     if (q('#dProd')) { q('#dProd').onclick = function(){ prodForm(folio, d); }; }
     if (q('#dCosto')) { q('#dCosto').onclick = function(){ costoForm(folio); }; }
