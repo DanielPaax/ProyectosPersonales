@@ -2830,6 +2830,12 @@ var PT_EXTERNO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6
 var PT_ROL = { MASTER: 'Administrador', CAPTURA: 'Captura', SOCIO: 'Socio', LECTOR: 'Colaborador' };
 function ptToast(m){ var t = document.getElementById('ptToast'); t.textContent = m; t.className = 'on'; clearTimeout(ptToast.h); ptToast.h = setTimeout(function(){ t.className = ''; }, 3800); }
 
+/* Fallas pasajeras de Google (lectura del almacenamiento tardo de mas, servicio ocupado): se reintentan solas antes de mostrar el error. */
+function esTransitorio(msg){ return /DEADLINE_EXCEEDED|tiempo de espera|timed? ?out|Servicio no disponible|Service unavailable|invoked too many times|servidor al leer|Se produjo un error en el servidor|Server error|temporalmente|intenta de nuevo/i.test(String(msg || '')) && !/No se pudo identificar/.test(String(msg || '')); }
+/* Avisa a la bitacora (BITACORA > UI_FALLO / UI_REINTENTO_OK) para saber cuantas veces pasa, cuando y donde. Maximo 6 avisos por pagina. */
+function ptReporta(tipo, detalle){
+  try { ptReporta.n = (ptReporta.n || 0) + 1; if (ptReporta.n > 6) { return; } google.script.run.reportaFalloUI(CLAVE, tipo, String(detalle || '').slice(0, 250)); } catch (e) { /* nada */ }
+}
 function esSesionPerdida(err){ return !!(err && err.message && /No se pudo identificar/.test(err.message)); }
 function sesionPerdida(){
   /* la sesion venció o se cerró: de vuelta al inicio, que pedirá el código */
@@ -2846,11 +2852,27 @@ function cerrarSesion(){
   DASH_LISTO = false; D = null; CO = null; OP = null; SUB = [];
   ptReinicia('');
 }
+/* portalInicio con reintento automatico (2 veces: 1.5 s y 3.5 s) cuando la falla es pasajera */
+function ptCargaInicio(ok, intento){
+  intento = intento || 0;
+  google.script.run.withSuccessHandler(function(info){ if (intento > 0) { ptReporta('REINTENTO_OK', 'portalInicio recuperado tras ' + intento + ' reintento(s)'); } ok(info); })
+    .withFailureHandler(function(err){
+      var m = err && err.message;
+      if (esTransitorio(m) && intento < 2) { return setTimeout(function(){ ptCargaInicio(ok, intento + 1); }, 1500 + intento * 2000); }
+      if (esTransitorio(m)) { ptReporta('FALLO', 'portalInicio: ' + m); }
+      ptFalla(err);
+    }).portalInicio(CLAVE);
+}
+function ptReintentar(){
+  document.getElementById('ptFalla').innerHTML = '';
+  document.getElementById('ptCarga').className = 'pt-estado';
+  ptCargaInicio(function(info){ ptInicioPinta(info); });
+}
 function ptReinicia(aviso){
   document.getElementById('ptTiles').className = 'pt-tiles pt-oculto';
   document.getElementById('ptCarga').className = 'pt-estado';
   document.getElementById('ptQuien').innerHTML = '';
-  google.script.run.withSuccessHandler(function(info){ ptInicioPinta(info, aviso); }).withFailureHandler(ptFalla).portalInicio(CLAVE);
+  ptCargaInicio(function(info){ ptInicioPinta(info, aviso); });
 }
 
 /* ---- acceso por correo con codigo ---- */
@@ -2901,7 +2923,7 @@ function ptVerificarCodigo(){
       CLAVE = r.token; sesionGuardar(r.token);
       document.getElementById('ptLogin').className = 'pt-login pt-oculto';
       document.getElementById('ptCarga').className = 'pt-estado';
-      google.script.run.withSuccessHandler(ptInicioPinta).withFailureHandler(ptFalla).portalInicio(CLAVE);
+      ptCargaInicio(function(info){ ptInicioPinta(info); });
     })
     .withFailureHandler(function(err){ b.disabled = false; b.textContent = 'Entrar'; ptMsg((err && err.message) || 'No se pudo verificar el código.', true); })
     .verificarCodigo(LG.correo, k);
@@ -2953,7 +2975,7 @@ function ptFalla(err){
   if (esSesionPerdida(err)) { return sesionPerdida(); }
   var m = (err && err.message) ? err.message : 'Error desconocido';
   document.getElementById('ptCarga').className = 'pt-oculto';
-  document.getElementById('ptFalla').innerHTML = '<div class="pt-err"><b>No se pudo cargar la intranet.</b>' + esc(m) + '</div>';
+  document.getElementById('ptFalla').innerHTML = '<div class="pt-err"><b>No se pudo cargar la intranet.</b>' + esc(m) + (esTransitorio(m) ? '<br><small>Es una falla pasajera de Google: suele resolverse al intentar de nuevo.</small>' : '') + '<br><button type="button" onclick="ptReintentar()" style="margin-top:10px;padding:8px 16px;border:none;border-radius:8px;background:#DF4A10;color:#fff;font-weight:700;cursor:pointer">Reintentar</button></div>';
 }
 function ptEntrar(id){
   var a = (PT ? PT.areas : []).filter(function(x){ return x.id === id; })[0];
@@ -3082,7 +3104,7 @@ document.getElementById('ptLogo').src = LOGO_AZUL || '';
 document.getElementById('logoC').src = LOGO_BLANCO || '';
 if (!LOGO_AZUL) { document.getElementById('ptLogo').outerHTML = '<div style="font:700 40px Khand,Poppins,sans-serif;color:#173E81">bigfoot <span style="color:#DF4A10">print</span></div>'; }
 if (!LOGO_BLANCO) { document.getElementById('logoC').style.display = 'none'; }
-google.script.run.withSuccessHandler(ptInicioPinta).withFailureHandler(ptFalla).portalInicio(CLAVE);
+ptCargaInicio(function(info){ ptInicioPinta(info); });
 
 </script>
 </body>

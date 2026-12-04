@@ -177,7 +177,7 @@
 
 <script>
 /* ===================== ERP: utilidades ===================== */
-var ERPUI_BUILD = 'v2026-12-02.1 · ligar ODP y cotización';
+var ERPUI_BUILD = 'v2026-12-05.1 · reintento automático';
 var E = { init: null, lk: null, cat: {}, vista: '', cache: {}, filtro: {} };
 
 /* ---------- rapidez: tiempos por accion, memoria por vista (se muestra lo ultimo visto al instante y se refresca por detras) ---------- */
@@ -211,21 +211,30 @@ function erpPrecarga(){
     erp(it[0], it[1]).then(function(d){ (E.rc = E.rc || {})[k] = { t: Date.now(), d: d, s: JSON.stringify(d) }; }, function(){}).then(function(){ setTimeout(sig, 700); });
   })();
 }
+var ERP_LECT_BASE = { arranque: 1, init: 1, lookups: 1, catalogosProd: 1, notifs: 1, version: 1 };
 function erp(accion, payload, intento){
   intento = intento || 0;
-  var t0 = Date.now();
+  var t0 = Date.now(), lect = !!((E.lec && E.lec[accion]) || ERP_LECT_BASE[accion]);   // solo las consultas se reintentan solas: repetir un guardado podria duplicarlo
+  var pasajera = function(m){ return lect && typeof esTransitorio === 'function' && esTransitorio(m); };
   return new Promise(function(res, rej){
     google.script.run
       .withSuccessHandler(function(t){
         var r; try { r = JSON.parse(t); } catch (x) { return rej(new Error('Respuesta inválida del servidor.')); }
         erpMide(accion, t0, r.ms);
-        if (r.ok) { if (E.lecN && !E.lec[accion]) { E.rc = {}; } return res(r.data); }   // una escritura invalida la memoria de vistas
+        if (r.ok) { if (E.lecN && !E.lec[accion]) { E.rc = {}; } if (intento > 0 && lect && window.ptReporta) { ptReporta('REINTENTO_OK', accion + ' recuperado tras ' + intento + ' reintento(s)'); } return res(r.data); }   // una escritura invalida la memoria de vistas
+        if (pasajera(r.error) && intento < 2) { return setTimeout(function(){ erp(accion, payload, intento + 1).then(res, rej); }, 1500 + intento * 2000); }   // falla pasajera de Google: reintento automatico
+        if (pasajera(r.error) && window.ptReporta) { ptReporta('FALLO', accion + ': ' + r.error); }
         if (/No se pudo identificar/.test(r.error || '')) { sesionPerdida(); }
         /* candado ocupado: la accion NO se ejecuto, es seguro reintentar */
         if (/candado|lock/i.test(r.error || '') && intento < 2) { return setTimeout(function(){ erp(accion, payload, intento + 1).then(res, rej); }, 2500); }
         rej(new Error(r.error || 'Error'));
       })
-      .withFailureHandler(function(err){ if (esSesionPerdida(err)) { sesionPerdida(); } rej(err); })
+      .withFailureHandler(function(err){
+        if (esSesionPerdida(err)) { sesionPerdida(); }
+        if (pasajera(err && err.message) && intento < 2) { return setTimeout(function(){ erp(accion, payload, intento + 1).then(res, rej); }, 1500 + intento * 2000); }
+        if (pasajera(err && err.message) && window.ptReporta) { ptReporta('FALLO', accion + ': ' + (err && err.message)); }
+        rej(err);
+      })
       .erpApi(accion, JSON.stringify(payload || {}), CLAVE);
   });
 }
@@ -255,7 +264,7 @@ function ePill(txt){
   else if (/Abierta|Borrador|Pendiente|Facturada/.test(t)) { c = 'az'; }
   return '<span class="erp-pill ' + c + '">' + esc(t) + '</span>';
 }
-function erpError(el, e){ el.innerHTML = '<div class="erp-err"><b>No se pudo completar.</b> ' + esc(e && e.message ? e.message : String(e)) + '</div>'; }
+function erpError(el, e){ el.innerHTML = '<div class="erp-err"><b>No se pudo completar.</b> ' + esc(e && e.message ? e.message : String(e)) + '<br><button type="button" class="erp-btn sec chico" style="margin-top:8px" onclick="erpVista(E.vista)">Reintentar</button></div>'; }
 
 /* ventana modal; devuelve {el, cerrar} */
 function ventana(titulo, cuerpo, pie, ancha){

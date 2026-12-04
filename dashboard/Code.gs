@@ -258,6 +258,14 @@ function doGet(e) {
 
 /* ---- API del portal ---- */
 
+/** La pantalla avisa que una consulta fallo por algo pasajero de Google (o que se recupero con un reintento): queda en BITACORA para medir cuanto pasa. */
+function reportaFalloUI(clave, tipo, detalle) {
+  var ses = null; try { ses = _identidad_(clave); } catch (e) { ses = null; }
+  if (!ses) { return; }
+  var t = String(tipo || '') === 'REINTENTO_OK' ? 'UI_REINTENTO_OK' : 'UI_FALLO';
+  _bitacora_(ses.correo, t, String(detalle || '').slice(0, 250));
+}
+
 function portalInicio(clave) {
   var ses = _identidad_(clave);
   if (!ses) { return { login: true, dominios: (ROLES.DOMINIOS || []).slice(), sello: JG_SELLO }; }

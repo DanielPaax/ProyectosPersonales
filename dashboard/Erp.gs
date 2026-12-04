@@ -3054,6 +3054,7 @@ function erpApi(accion, payloadJson, clave) {
     if (ms > 6000) { try { _bitacora_(ses.correo, 'ERP_LENTO', String(accion) + ' ' + ms + ' ms'); } catch (_) { /* nada */ } }   // acciones lentas quedan en la bitacora
     return JSON.stringify({ ok: true, data: data, ms: ms });
   } catch (e) {
+    if (/DEADLINE_EXCEEDED|tiempo de espera|servidor al leer/i.test((e && e.message) || '')) { try { _bitacora_('', 'ERP_TRANSITORIO', String(accion) + ': ' + ((e && e.message) || '')); } catch (_) { /* nada */ } }
     return JSON.stringify({ ok: false, error: (e && e.message) || String(e) });
   }
 }
