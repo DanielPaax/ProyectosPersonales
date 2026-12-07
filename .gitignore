@@ -1,1 +1,4 @@
 dashboard/migracion/*.xlsx
+
+# Datos de compras de la empresa (proveedores y montos): se entregan por archivo, no van al repositorio
+dashboard/ComprasDatos.gs
