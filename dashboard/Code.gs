@@ -2134,6 +2134,18 @@ function _semanasEntre_(a, b) {
   return Math.round((_aDate_(b).getTime() - _aDate_(a).getTime()) / (7 * 86400000)) + 1;
 }
 
+/** FINANZAS Y COMPRAS (Dashboard BFp y Direccion): gasto por clasificacion de las ordenes de compra del ERP. Mismo permiso que COMERCIAL (venta/costos). */
+function cargarCompras(filtros, clave) {
+  var ses = _ses_(clave);
+  _exigeTablero_(ses);
+  _exigeVenta_(ses, false);
+  var t0 = new Date().getTime();
+  var q = filtros || {};
+  var r = ERP.comprasResumen({ desde: _texto_(q.desde, 10), hasta: _texto_(q.hasta, 10), proveedor: _texto_(q.proveedor, 120), material: _texto_(q.material, 120) });
+  r.ms = new Date().getTime() - t0;
+  return r;
+}
+
 function cargarComercial(filtrosGlobal, clave) {
   var ses = _ses_(clave);
   _exigeTablero_(ses);
@@ -2908,6 +2920,7 @@ function onOpen() {
         .addItem('Instalar / reparar hojas del ERP', 'erpInstalar')
         .addItem('Importar datos iniciales (clientes, proveedores, materiales…)', 'erpImportarDatos')
         .addItem('Cargar historial (VENTAS y BASE) al ERP', 'erpImportarHistorico')
+        .addItem('Cargar histórico de órdenes de compra (Excel de compras)', 'erpImportarCompras')
         .addItem('Vaciar caché del ERP (tras editar hojas a mano)', 'erpVaciarCache')
         .addItem('Homologar clientes duplicados (IMJ, LA PERLA, GUADALUPE)', 'erpHomologarClientes')
         .addItem('Actualizar VENTAS desde todas las ODP', 'erpResincronizar')

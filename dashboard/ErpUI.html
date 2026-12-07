@@ -177,7 +177,7 @@
 
 <script>
 /* ===================== ERP: utilidades ===================== */
-var ERPUI_BUILD = 'v2026-12-05.1 · reintento automático';
+var ERPUI_BUILD = 'v2026-12-08.1 · órdenes de compra';
 var E = { init: null, lk: null, cat: {}, vista: '', cache: {}, filtro: {} };
 
 /* ---------- rapidez: tiempos por accion, memoria por vista (se muestra lo ultimo visto al instante y se refresca por detras) ---------- */
@@ -326,6 +326,7 @@ var NAV = [
   { sec: 'Finanzas', items: [
     { id: 'facturas', t: 'Facturas y cobros', ver: function(){ return PA(['cxc', 'cxc_ver', 'facturas']); } } ] },
   { sec: 'Compras y proveedores', items: [
+    { id: 'ordenescompra', t: 'Órdenes de compra', ver: function(){ return PA(['compras', 'cxp', 'cxp_ver', 'fin']); } },
     { id: 'compras', t: 'Compras y proveedores', ver: function(){ return PA(['compras', 'cxp', 'cxp_ver']); } } ] },
   { sec: 'Administración', items: [
     { id: 'carga', t: 'Carga de material', ver: function(){ return P('material'); } },
@@ -390,7 +391,7 @@ function erpVista(v, arg){
   var m = eq('erpMain');
   m.innerHTML = '<div class="erp-vacio">Cargando…</div>';
   window.scrollTo(0, 0);
-  var f = { inicio: vInicio, clientes: vClientes, cotizaciones: vCotizaciones, seguimiento: vSeguimiento, odp: vOdp, odpdet: vOdpDet, negociaciones: vNegociaciones, actividades: vActividades, comisiones: vComisiones, armados: vArmados, inventario: vDesarrollo, compras: vDesarrollo, facturas: vFacturas, carga: vCarga, usuarios: vUsuarios, costos: vCostos }[v];
+  var f = { inicio: vInicio, clientes: vClientes, cotizaciones: vCotizaciones, seguimiento: vSeguimiento, odp: vOdp, odpdet: vOdpDet, negociaciones: vNegociaciones, actividades: vActividades, comisiones: vComisiones, armados: vArmados, inventario: vDesarrollo, compras: vDesarrollo, facturas: vFacturas, carga: vCarga, usuarios: vUsuarios, costos: vCostos, ordenescompra: vOrdenesCompra }[v];
   if (f) { f(m, arg); }
 }
 function vDesarrollo(m){
@@ -2219,5 +2220,93 @@ function csForm(nombre){
     var d = leer(w.el); if (nombre) { d.NombreOriginal = nombre; }
     eGuardar(b, function(){ return erp('saveAcabado', d); }).then(function(r){ E.init.cat.ACABADOS_COT = r.publicos; w.cerrar(); ptToast('Acabado guardado.'); vCostos(eq('erpMain')); }, function(){});
   };
+}
+
+/* ===================== COMPRAS: ORDENES DE COMPRA (historico 2026 y nuevas) ===================== */
+var OC = { d: null, desde: '', hasta: '', prov: '', mat: '', cla: '', est: '', pag: 0, sel: {}, filtradas: [] };
+var OC_POR_PAG = 100;
+function vOrdenesCompra(m){
+  erpVer('ordenesCompra', {}, function(d){
+    OC.d = d;
+    var provs = {}; d.rows.forEach(function(o){ if (o.Proveedor) { provs[o.Proveedor] = 1; } });
+    m.innerHTML = '<h2>Órdenes de compra</h2><p class="erp-sub">Cada renglón es una orden de compra (histórico 2026 cargado del Excel de compras, más las nuevas). La <b>clasificación</b> alimenta las gráficas «GASTO EN…» de los Dashboards BFp y Dirección. Las órdenes CANCELADAS no cuentan como gasto.</p>' +
+      '<div class="erp-kpis" id="ocK"></div>' +
+      '<div class="ng-barra"><label style="font-size:12px">Desde <input type="date" id="ocDe" onchange="OC.desde=this.value;OC.pag=0;ocPinta()"></label><label style="font-size:12px">Hasta <input type="date" id="ocHa" onchange="OC.hasta=this.value;OC.pag=0;ocPinta()"></label>' +
+      '<input id="ocPv" list="ocPvL" placeholder="Proveedor" oninput="OC.prov=this.value;OC.pag=0;ocPinta()" style="min-width:200px"><datalist id="ocPvL">' + Object.keys(provs).sort().map(function(x){ return '<option value="' + esc(x) + '">'; }).join('') + '</datalist>' +
+      '<input id="ocMa" placeholder="Material / descripción" oninput="OC.mat=this.value;OC.pag=0;ocPinta()" style="min-width:200px">' +
+      '<select id="ocCl" onchange="OC.cla=this.value;OC.pag=0;ocPinta()"><option value="">Toda clasificación</option><option value="__sin">Sin clasificar</option>' + d.clasif.map(function(c){ return '<option>' + esc(c) + '</option>'; }).join('') + '</select>' +
+      '<select id="ocEs" onchange="OC.est=this.value;OC.pag=0;ocPinta()">' + eOpts(d.estatus, OC.est, 'Todo estatus') + '</select>' +
+      '<button type="button" class="erp-btn sec chico" onclick="ocLimpia()">Limpiar</button><span class="sp"></span>' +
+      (d.puedeEditar ? '<button type="button" class="erp-btn nar" onclick="ocForm()">+ Nueva orden de compra</button>' : '') + '</div>' +
+      (d.puedeEditar ? '<div class="ng-barra" id="ocBulk" style="background:#F4F7F9;border-radius:10px;padding:8px 10px"><b style="font-size:13px">Clasificar varias a la vez:</b><select id="ocBC"><option value="">Elige la clasificación…</option>' + d.clasif.map(function(c){ return '<option>' + esc(c) + '</option>'; }).join('') + '<option value="__quitar">(quitar clasificación)</option></select>' +
+        '<button type="button" class="erp-btn chico" id="ocBS" onclick="ocBulk(false)">A las seleccionadas (0)</button><button type="button" class="erp-btn chico sec" id="ocBT" onclick="ocBulk(true)">A todas las filtradas</button></div>' : '') +
+      '<div id="ocTab"></div>';
+    eq('ocDe').value = OC.desde; eq('ocHa').value = OC.hasta; eq('ocPv').value = OC.prov; eq('ocMa').value = OC.mat; eq('ocCl').value = OC.cla;
+    ocPinta();
+  }, function(e){ erpError(m, e); });
+}
+function ocLimpia(){ OC.desde = OC.hasta = OC.prov = OC.mat = OC.cla = OC.est = ''; OC.pag = 0; vOrdenesCompra(eq('erpMain')); }
+function ocFiltra(){
+  var qp = ngNorm(OC.prov), qm = ngNorm(OC.mat);
+  return OC.d.rows.filter(function(o){
+    var f = String(o.FechaOC || '').slice(0, 10);
+    if (OC.desde && f < OC.desde) { return false; } if (OC.hasta && f > OC.hasta) { return false; }
+    if (qp && ngNorm(o.Proveedor).indexOf(qp) < 0) { return false; }
+    if (qm && ngNorm(o.Descripcion).indexOf(qm) < 0) { return false; }
+    if (OC.cla === '__sin' ? !!o.Clasificacion : (OC.cla && o.Clasificacion !== OC.cla)) { return false; }
+    if (OC.est && o.Estatus !== OC.est) { return false; }
+    return true;
+  });
+}
+function ocPinta(){
+  var l = OC.filtradas = ocFiltra(), act = l.filter(function(o){ return o.Estatus !== 'CANCELADO'; });
+  var gasto = act.reduce(function(t, o){ return t + (Number(o.SubtotalMXN) || 0); }, 0), sin = act.filter(function(o){ return !o.Clasificacion; });
+  eq('ocK').innerHTML = kpi('Órdenes (filtradas)', l.length) + kpi('Gasto (sin canceladas)', $m(gasto)) + kpi('Sin clasificar', sin.length + ' · ' + $m(sin.reduce(function(t, o){ return t + (Number(o.SubtotalMXN) || 0); }, 0)), sin.length > 0);
+  var pags = Math.max(1, Math.ceil(l.length / OC_POR_PAG)); if (OC.pag >= pags) { OC.pag = pags - 1; }
+  var ini = OC.pag * OC_POR_PAG, vis = l.slice(ini, ini + OC_POR_PAG), ed = OC.d.puedeEditar;
+  eq('ocTab').innerHTML = (vis.length ? '<div class="erp-scroll"><table class="erp-tabla"><thead><tr>' + (ed ? '<th><input type="checkbox" id="ocTodas" onchange="ocSelTodas(this.checked)" title="Seleccionar las de esta página"></th>' : '') +
+    '<th>OC</th><th>Fecha</th><th>Proveedor</th><th>Descripción</th><th class="n">Cant.</th><th>Unidad</th><th class="n">Subtotal MXN</th><th>Clasificación</th><th>Estatus</th><th>Factura</th></tr></thead><tbody>' +
+    vis.map(function(o){
+      return '<tr' + (o.Estatus === 'CANCELADO' ? ' style="opacity:.55"' : '') + '>' + (ed ? '<td><input type="checkbox" class="ocSel" data-id="' + esc(o.ID) + '"' + (OC.sel[o.ID] ? ' checked' : '') + ' onchange="ocSelUno(this)"></td>' : '') +
+        '<td>' + esc(o.NumeroOrden) + '<br><small>' + esc(o.ID) + '</small></td><td>' + fFecha(o.FechaOC) + '</td><td>' + esc(o.Proveedor) + '</td><td class="clic" onclick="ocForm(\'' + esc(o.ID) + '\')" title="Abrir y editar"><b>' + esc(o.Descripcion) + '</b><br><small>' + esc(o.Area) + '</small></td>' +
+        '<td class="n">' + esc(o.Cantidad) + '</td><td>' + esc(o.Unidad) + '</td><td class="n">' + $m(o.SubtotalMXN) + (o.SubtotalUSD ? '<br><small>USD ' + $n(o.SubtotalUSD) + '</small>' : '') + '</td>' +
+        '<td>' + (ed ? '<select class="ocCl" onchange="ocClasifica(\'' + esc(o.ID) + '\',this)"><option value="">— sin clasificar —</option>' + OC.d.clasif.map(function(c){ return '<option' + (c === o.Clasificacion ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select>' : esc(o.Clasificacion || '—')) + '</td>' +
+        '<td>' + ePill(o.Estatus) + '</td><td>' + esc(o.Factura) + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+    '<div class="erp-bar" style="margin-top:8px"><button type="button" class="erp-btn sec chico"' + (OC.pag ? '' : ' disabled') + ' onclick="OC.pag--;ocPinta()">‹ Anterior</button><span style="font-size:13px">Página ' + (OC.pag + 1) + ' de ' + pags + ' · ' + l.length + ' órdenes</span><button type="button" class="erp-btn sec chico"' + (OC.pag + 1 < pags ? '' : ' disabled') + ' onclick="OC.pag++;ocPinta()">Siguiente ›</button></div>'
+    : '<div class="erp-vacio">Sin órdenes con estos filtros.</div>');
+  ocContador();
+}
+function ocContador(){ var n = Object.keys(OC.sel).length, b = eq('ocBS'); if (b) { b.textContent = 'A las seleccionadas (' + n + ')'; var t = eq('ocBT'); t.textContent = 'A todas las filtradas (' + OC.filtradas.length + ')'; } }
+function ocSelUno(cb){ var id = cb.getAttribute('data-id'); if (cb.checked) { OC.sel[id] = 1; } else { delete OC.sel[id]; } ocContador(); }
+function ocSelTodas(on){ [].forEach.call(document.querySelectorAll('.ocSel'), function(cb){ cb.checked = on; var id = cb.getAttribute('data-id'); if (on) { OC.sel[id] = 1; } else { delete OC.sel[id]; } }); ocContador(); }
+function ocAplicaLocal(ids, cla){ var m = {}; ids.forEach(function(i){ m[i] = 1; }); OC.d.rows.forEach(function(o){ if (m[o.ID]) { o.Clasificacion = cla; } }); }
+function ocClasifica(id, sel){
+  var cla = sel.value; sel.disabled = true;
+  erp('clasificarOC', { ids: [id], Clasificacion: cla }).then(function(){ sel.disabled = false; ocAplicaLocal([id], cla); ocPinta(); ptToast(cla ? 'Clasificada como «' + cla + '».' : 'Clasificación quitada.'); }, function(e){ sel.disabled = false; ptToast(e.message); });
+}
+function ocBulk(todas){
+  var v = eq('ocBC').value; if (!v) { return ptToast('Elige primero la clasificación.'); }
+  var cla = v === '__quitar' ? '' : v, ids = todas ? OC.filtradas.map(function(o){ return o.ID; }) : Object.keys(OC.sel);
+  if (!ids.length) { return ptToast(todas ? 'No hay órdenes con estos filtros.' : 'Selecciona órdenes con las casillas.'); }
+  if (!confirm((cla ? '¿Asignar «' + cla + '» a ' : '¿Quitar la clasificación a ') + ids.length + ' órdenes' + (todas ? ' (todas las que coinciden con los filtros)' : '') + '?')) { return; }
+  var b = todas ? eq('ocBT') : eq('ocBS');
+  eGuardar(b, function(){ return erp('clasificarOC', { ids: ids, Clasificacion: cla }); }).then(function(r){ ocAplicaLocal(ids, cla); if (!todas) { OC.sel = {}; } ocPinta(); ptToast(r.cambiadas + ' órdenes actualizadas.'); }, function(){});
+}
+function ocForm(id){
+  var o = id ? OC.d.rows.filter(function(x){ return x.ID === id; })[0] : { Estatus: 'SIN ENTREGAR', FechaOC: hoyIso() };
+  var ed = OC.d.puedeEditar, provs = {}; OC.d.rows.forEach(function(x){ if (x.Proveedor) { provs[x.Proveedor] = 1; } });
+  var w = ventana(id ? 'Orden de compra ' + esc(o.NumeroOrden) + ' · ' + esc(o.ID) : 'Nueva orden de compra',
+    '<datalist id="ocPvF">' + Object.keys(provs).sort().map(function(x){ return '<option value="' + esc(x) + '">'; }).join('') + '</datalist><div class="erp-form">' +
+    campo('Proveedor', 'Proveedor', o.Proveedor, 'text', { c2: 1 }) + campo('Descripcion', 'Descripción del bien o servicio', o.Descripcion, 'text', { c2: 1 }) +
+    campo('Area', 'Área / proyecto', o.Area) + campo('FechaOC', 'Fecha de la OC', String(o.FechaOC || '').slice(0, 10), 'date') +
+    campo('Cantidad', 'Cantidad', o.Cantidad, 'number', { step: '0.01' }) + campo('Unidad', 'Unidad', o.Unidad) +
+    campo('Precio', 'Precio unitario (MXN)', o.Precio, 'number', { step: '0.01' }) + campo('SubtotalMXN', 'Subtotal MXN (vacío = cantidad × precio)', o.SubtotalMXN || '', 'number', { step: '0.01' }) +
+    campo('SubtotalUSD', 'Subtotal USD (si aplica)', o.SubtotalUSD || '', 'number', { step: '0.01' }) + campo('NumeroOrden', 'Número de orden', o.NumeroOrden) +
+    campo('Cotizacion', 'Cotización', o.Cotizacion) + campo('Factura', 'Factura', o.Factura) + campo('CondicionComercial', 'Condición comercial', o.CondicionComercial) + campo('FechaFactura', 'Fecha de factura', String(o.FechaFactura || '').slice(0, 10), 'date') +
+    selCampo('Estatus', 'Estatus', OC.d.estatus, o.Estatus, false) + selCampo('Clasificacion', 'Clasificación', OC.d.clasif, o.Clasificacion || '', '— sin clasificar —') + '</div>', ed ? '<button class="erp-btn" id="ocG">Guardar</button>' : '', true);
+  w.el.querySelector('[data-k=Proveedor]').setAttribute('list', 'ocPvF');
+  if (!ed) { w.el.querySelectorAll('input,select').forEach(function(i){ i.disabled = true; }); }
+  var b = w.el.querySelector('#ocG');
+  if (b) { b.onclick = function(){ var p = leer(w.el); if (id) { p.ID = id; } eGuardar(b, function(){ return erp('saveOC', p); }).then(function(){ w.cerrar(); ptToast('Orden de compra guardada.'); vOrdenesCompra(eq('erpMain')); }, function(){}); }; }
 }
 </script>

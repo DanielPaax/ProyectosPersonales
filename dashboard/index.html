@@ -177,6 +177,11 @@ td.cero{color:var(--tinta-3)}
 .area{margin-bottom:38px}
 .sep{display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin:6px 0 18px; padding:14px 18px; background:var(--navy); color:#fff; border-radius:var(--r); border-left:6px solid var(--ambar)}
 .sep.com{border-left-color:var(--teal)}
+.sep.fin{border-left-color:#8B5CF6}
+.finf{display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; padding:14px 16px}
+.finf label{display:flex; flex-direction:column; gap:3px; font-size:10.5px; text-transform:uppercase; letter-spacing:.06em; color:var(--tinta-3); font-weight:600}
+.finf input{padding:7px 9px; border:1px solid var(--linea); border-radius:8px; font:inherit; font-size:13px; text-transform:none; letter-spacing:0; color:var(--tinta)}
+.finc .ggrid{padding:0 16px 16px; grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}
 .sep h2{flex:1 1 auto; font-size:20px; letter-spacing:.16em; color:#fff}
 .nota{font-size:12px; color:var(--tinta-2); background:var(--ambar-l); border-radius:8px; padding:8px 12px; margin-bottom:14px}
 .rk{display:grid; grid-template-columns:34px minmax(110px,200px) 1fr auto 58px; gap:12px; align-items:center; padding:10px 4px; border-bottom:1px solid var(--linea)}
@@ -517,7 +522,7 @@ a.pt-card:hover{transform:translateY(-4px); border-color:var(--naranja); box-sha
   <div class="filtros" id="barraG">
     <button type="button" class="b-inicio" onclick="irInicio()" title="Volver al inicio de la intranet" aria-label="Volver al inicio de la intranet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Inicio</button>
     <div class="hamb"><button type="button" class="b-sec hb" onclick="hambTog(event)" aria-label="Ir a una sección" title="Ir a una sección">&#9776;</button>
-      <div class="hmenu" id="hmenu" style="display:none"><a onclick="irA('areaProd')">PRODUCCIÓN</a><a onclick="irA('areaCom')">COMERCIAL</a></div></div>
+      <div class="hmenu" id="hmenu" style="display:none"><a onclick="irA('areaProd')">PRODUCCIÓN</a><a onclick="irA('areaCom')">COMERCIAL</a><a onclick="irA('areaFin')">FINANZAS Y COMPRAS</a></div></div>
     <div class="fw"><label>Año</label><div class="ms" id="g_anio"></div></div>
     <div class="fw"><label>Mes</label><div class="ms" id="g_mes"></div></div>
     <div class="fw"><label>Semana</label><div class="ms" id="g_sem"></div></div>
@@ -755,6 +760,34 @@ a.pt-card:hover{transform:translateY(-4px); border-color:var(--naranja); box-sha
     </div>
     <div class="tscroll"><table id="tProyV"></table></div>
   </section>
+  </div>
+</section>
+
+<!-- ============================ FINANZAS Y COMPRAS ============================ -->
+<section class="area" id="areaFin">
+  <div class="sep fin">
+    <h2>FINANZAS Y COMPRAS</h2>
+  </div>
+  <div id="finAviso"></div>
+  <div id="finBody">
+    <section class="card">
+      <header><h2>Filtros de compras</h2><span class="sub">Gasto de las órdenes de compra del ERP (sin canceladas, subtotal antes de impuestos), por la clasificación que se asigna en ERP → Compras y proveedores → Órdenes de compra. Estos filtros aplican a todas las gráficas y tablas de esta sección.</span></header>
+      <div class="finf">
+        <label>Desde<input type="date" id="finDe"></label>
+        <label>Hasta<input type="date" id="finHa"></label>
+        <label>Proveedor<input type="text" id="finPv" list="finPvL" placeholder="Escribe para buscar" style="min-width:230px"></label>
+        <datalist id="finPvL"></datalist>
+        <label>Material / descripción<input type="text" id="finMa" placeholder="Ej. tinta, vinil, flete" style="min-width:210px"></label>
+        <button class="b-pri" onclick="finAplica()">Aplicar</button>
+        <button class="b-sec" onclick="finLimpia()">Limpiar</button>
+      </div>
+    </section>
+    <div class="kpis" id="kpisF"></div>
+    <section class="card">
+      <header><h2>Gasto por clasificación</h2><span class="sub">Cuánto se gastó en cada clasificación en el periodo filtrado.</span></header>
+      <div class="gc bajo"><canvas id="cvFinRes"></canvas></div>
+    </section>
+    <div id="finCards"></div>
   </div>
 </section>
 
@@ -1195,6 +1228,8 @@ function areas(){
   /* Direccion es solo para informar: siempre de solo lectura, sin capturar ni editar. */
   document.body.classList.toggle('sololectura', !(OP.ses.rol === 'CAPTURA' || OP.ses.rol === 'MASTER') || MODO === 'direccion');
   document.getElementById('comBody').style.display = v ? '' : 'none';
+  document.getElementById('finBody').style.display = v ? '' : 'none';
+  document.getElementById('areaFin').style.display = v ? '' : 'none';
   /* Sin permiso NO se oculta en silencio: se explica por que y como arreglarlo. */
   document.getElementById('comAviso').innerHTML = v ? '' :
     '<div class="aviso warn perm"><span><b>No tienes permiso para ver COMERCIAL ni los costos.</b><br>' +
@@ -1271,7 +1306,7 @@ function init(){
     .withSuccessHandler(function(o){
       OP = o; OP.semanas = (o.semanas || []).map(function(w){ return { v: w.v, t: semLbl(w.t) }; }); llenaFiltros(); areas();
       pedir(true);
-      if (o.ses.venta) { pedirCom(true); }
+      if (o.ses.venta) { pedirCom(true); pedirFin(true); }
     })
     .withFailureHandler(fallaInicial)
     .opcionesFiltros(CLAVE);
@@ -1282,7 +1317,7 @@ function recarga(){
     .withSuccessHandler(function(o){
       OP = o; OP.semanas = (o.semanas || []).map(function(w){ return { v: w.v, t: semLbl(w.t) }; }); llenaFiltros(); areas();
       pedir(false);
-      if (o.ses.venta) { pedirCom(true); }
+      if (o.ses.venta) { pedirCom(true); pedirFin(true); }
     })
     .withFailureHandler(fallaInicial)
     .opcionesFiltros(CLAVE);
@@ -2395,6 +2430,110 @@ function cm(v){
 function chipVar(v){
   if (v === null || v === undefined) { return '<span class="chip na">primer mes</span>'; }
   return '<span class="chip ' + (v >= 0 ? 'up' : 'dn') + '">' + (v >= 0 ? '+' : '') + n0(v) + '%</span>';
+}
+
+/* =====================================================================
+   FINANZAS Y COMPRAS: gasto por clasificacion (ordenes de compra del ERP).
+   Por cada clasificacion: grafica mensual con linea de seguimiento (acumulado),
+   top 10 (proveedor / material) y resumen por mes.
+   ===================================================================== */
+var FIN = { f: { desde: '', hasta: '', proveedor: '', material: '' }, d: null, top: {} };
+function finLeeFiltros(){
+  FIN.f = { desde: document.getElementById('finDe').value, hasta: document.getElementById('finHa').value,
+            proveedor: document.getElementById('finPv').value.trim(), material: document.getElementById('finMa').value.trim() };
+}
+function finAplica(){ finLeeFiltros(); pill(true, 'Aplicando filtros de compras...'); pedirFin(false, true); }
+function finLimpia(){
+  ['finDe', 'finHa', 'finPv', 'finMa'].forEach(function(i){ document.getElementById(i).value = ''; });
+  finAplica();
+}
+function pedirFin(primera, silencioso){
+  google.script.run
+    .withSuccessHandler(function(res){
+      FIN.d = res; pintarFin(); pill(false);
+      if (!primera && !silencioso) { toast('Compras actualizadas en ' + res.ms + ' ms', 'ok'); }
+    })
+    .withFailureHandler(function(err){
+      if (esSesionPerdida(err)) { return sesionPerdida(); }
+      pill(false);
+      document.getElementById('finAviso').innerHTML = '<div class="aviso err"><span><b>No se pudo cargar FINANZAS Y COMPRAS.</b><br>' + esc((err && err.message) ? err.message : 'Error desconocido') +
+        ' <button class="b-sec" onclick="pedirFin(true)">Reintentar</button></span></div>';
+    })
+    .cargarCompras(FIN.f, CLAVE);
+}
+function finTop(i, que){
+  FIN.top[i] = que;
+  document.getElementById('finTP' + i).className = que === 'proveedores' ? 'on' : '';
+  document.getElementById('finTM' + i).className = que === 'materiales' ? 'on' : '';
+  finTablaTop(i);
+}
+function finTablaTop(i){
+  var c = FIN.d.clases[i], que = FIN.top[i] || 'proveedores', l = c.top[que], h, k;
+  if (!l.length) { document.getElementById('tFinTop' + i).innerHTML = '<tbody><tr><td class="vacio">Sin compras clasificadas aquí con estos filtros.</td></tr></tbody>'; return; }
+  h = '<thead><tr><th>#</th><th style="text-align:left">' + (que === 'proveedores' ? 'Proveedor' : 'Material / descripción') + '</th><th>Gasto</th><th>% de esta clasificación</th><th>Órdenes</th></tr></thead><tbody>';
+  for (k = 0; k < l.length; k++) {
+    var pc = c.gasto ? l[k].gasto / c.gasto * 100 : 0;
+    h += '<tr><td>' + (k + 1) + '</td><td style="text-align:left"><b>' + esc(acorta(l[k].nombre, 60)) + '</b></td><td class="num"><b>' + money(l[k].gasto) + '</b></td>' +
+         '<td><div class="pbar"><span style="width:' + Math.max(2, Math.min(100, pc)) + '%;background:' + FIN_COL(i) + '"></span><em>' + n2(pc) + '%</em></div></td><td class="num">' + n0(l[k].n) + '</td></tr>';
+  }
+  document.getElementById('tFinTop' + i).innerHTML = h + '</tbody>';
+}
+function FIN_COL(i){ return PALETA[i % PALETA.length]; }
+function finTablaMes(i){
+  var c = FIN.d.clases[i], h = '<thead><tr><th>Mes</th><th>Gasto</th><th>Órdenes</th><th>Vs. mes anterior</th><th>Acumulado</th></tr></thead><tbody>', k;
+  if (!c.meses.length) { document.getElementById('tFinMes' + i).innerHTML = '<tbody><tr><td class="vacio">Sin datos.</td></tr></tbody>'; return; }
+  for (k = 0; k < c.meses.length; k++) {
+    var m = c.meses[k], ant = k ? c.meses[k - 1].gasto : null, v = (ant === null) ? '' : (ant > 0 ? ((m.gasto - ant) / ant * 100) : null);
+    h += '<tr><td>' + esc(mesTxt(m.k)) + '</td><td class="num"><b>' + money(m.gasto) + '</b></td><td class="num">' + n0(m.n) + '</td>' +
+         '<td class="num" style="color:' + (v === '' || v === null ? '#91A1AA' : (v > 0 ? '#C9402F' : '#2E8B57')) + '">' + (v === '' ? '—' : (v === null ? 'nuevo' : (v > 0 ? '▲ ' : '▼ ') + n1(Math.abs(v)) + '%')) + '</td>' +
+         '<td class="num">' + money(m.acum) + '</td></tr>';
+  }
+  h += '<tr class="tot"><td>TOTAL</td><td class="num">' + money(c.gasto) + '</td><td class="num">' + n0(c.n) + '</td><td></td><td></td></tr></tbody>';
+  document.getElementById('tFinMes' + i).innerHTML = h;
+}
+function finCfgGasto(c, i){
+  var col = FIN_COL(i), meses = FIN.d.meses;
+  return { type: 'bar', data: { labels: meses.map(mesTxt), datasets: [
+      { type: 'bar', label: 'Gasto del mes', data: c.meses.map(function(m){ return m.gasto; }), backgroundColor: col, borderRadius: 3, maxBarThickness: 44, yAxisID: 'y', order: 2 },
+      { type: 'line', label: 'Acumulado (línea de seguimiento)', data: c.meses.map(function(m){ return m.acum; }), borderColor: NAVY, backgroundColor: NAVY, tension: .25, pointRadius: 3, borderWidth: 2, yAxisID: 'y2', order: 1 } ] },
+    options: { interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { position: 'top' }, tooltip: { callbacks: { label: function(x){ return ' ' + x.dataset.label + ': ' + money(x.parsed.y); } } } },
+      scales: { y: { beginAtZero: true, ticks: { callback: function(v){ return corto(v); } } },
+                y2: { position: 'right', beginAtZero: true, grid: { drawOnChartArea: false }, ticks: { callback: function(v){ return corto(v); } } } } } };
+}
+function pintarFin(){
+  var d = FIN.d; if (!d) { return; }
+  var av = document.getElementById('finAviso');
+  if (d.sinHoja) { av.innerHTML = '<div class="aviso warn"><span><b>Todavía no hay órdenes de compra.</b> En el Sheet corre el menú <b>ERP → Cargar histórico de órdenes de compra</b>.</span></div>'; }
+  else if (!d.total.n) { av.innerHTML = '<div class="aviso warn"><span>Ninguna orden de compra coincide con los filtros elegidos.</span></div>'; }
+  else { av.innerHTML = ''; }
+  var dl = document.getElementById('finPvL');
+  if (dl && !dl.childNodes.length) { dl.innerHTML = (d.opciones.proveedores || []).map(function(p){ return '<option value="' + esc(p) + '">'; }).join(''); }
+  var clasificado = d.total.gasto - d.sinClasificar.gasto, h = '', i;
+  var kp = [['Gasto total', money(d.total.gasto), 'órdenes sin canceladas', ''], ['Gasto clasificado', money(clasificado), n1(d.total.gasto ? clasificado / d.total.gasto * 100 : 0) + '% del gasto', ''],
+            ['Sin clasificar', money(d.sinClasificar.gasto), n0(d.sinClasificar.n) + ' órdenes · asígnalas en el ERP', d.sinClasificar.n ? 'al' : ''],
+            ['Órdenes de compra', n0(d.total.n), d.total.canceladas ? n0(d.total.canceladas) + ' canceladas no cuentan' : 'en el periodo', 'mq'], ['Proveedores', n0(d.total.proveedores), 'con compras en el periodo', '']];
+  for (i = 0; i < kp.length; i++) { h += '<div class="kpi ' + kp[i][3] + '"><div class="et">' + kp[i][0] + '</div><div class="vl">' + kp[i][1] + '</div><div class="un">' + kp[i][2] + '</div></div>'; }
+  document.getElementById('kpisF').innerHTML = h;
+  var ord = d.clases.map(function(c, k){ return { nombre: c.nombre, gasto: c.gasto, k: k }; });
+  graf('cvFinRes', cfgHBar(ord.map(function(x){ return x.nombre; }), ord.map(function(x){ return x.gasto; }), ord.map(function(x){ return FIN_COL(x.k); }), money, 'Gasto', corto, function(t){ return acorta(t, 34); }));
+  /* una tarjeta por clasificacion: grafica + top 10 + resumen mensual */
+  h = '';
+  for (i = 0; i < d.clases.length; i++) {
+    var c = d.clases[i];
+    h += '<section class="card finc"><header><h2>GASTO EN ' + esc(c.nombre) + '</h2><span class="sub">' + money(c.gasto) + ' · ' + n1(c.pct * 100) + '% del gasto total · ' + n0(c.n) + ' órdenes</span></header>' +
+         '<div class="gc"><canvas id="cvFin' + i + '"></canvas></div><div class="ggrid">' +
+         '<section class="card"><header><h2>Top 10</h2><div class="seg"><button id="finTP' + i + '" class="on" onclick="finTop(' + i + ',\'proveedores\')">Proveedor</button><button id="finTM' + i + '" onclick="finTop(' + i + ',\'materiales\')">Material</button></div></header><div class="tscroll"><table id="tFinTop' + i + '"></table></div></section>' +
+         '<section class="card"><header><h2>Resumen por mes</h2></header><div class="tscroll"><table id="tFinMes' + i + '"></table></div></section></div></section>';
+  }
+  var sc = d.sinClasificar;
+  h += '<section class="card finc"><header><h2>SIN CLASIFICAR</h2><span class="sub">' + money(sc.gasto) + ' · ' + n0(sc.n) + ' órdenes todavía sin clasificación. No aparecen en las gráficas de arriba. Clasifícalas en ERP → Compras y proveedores → Órdenes de compra.</span></header>' +
+       '<div class="tscroll"><table id="tFinSin"></table></div></section>';
+  document.getElementById('finCards').innerHTML = h;
+  for (i = 0; i < d.clases.length; i++) { graf('cvFin' + i, finCfgGasto(d.clases[i], i)); finTop(i, FIN.top[i] || 'proveedores'); finTablaMes(i); }
+  document.getElementById('tFinSin').innerHTML = sc.top.length
+    ? '<thead><tr><th>#</th><th>Proveedores con más gasto sin clasificar</th><th>Gasto</th><th>Órdenes</th></tr></thead><tbody>' + sc.top.map(function(p, k){ return '<tr><td>' + (k + 1) + '</td><td><b>' + esc(acorta(p.nombre, 60)) + '</b></td><td class="num"><b>' + money(p.gasto) + '</b></td><td class="num">' + n0(p.n) + '</td></tr>'; }).join('') + '</tbody>'
+    : '<tbody><tr><td class="vacio">Todo el gasto del periodo está clasificado.</td></tr></tbody>';
 }
 
 function pedirCom(primera, silencioso){

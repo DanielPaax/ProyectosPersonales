@@ -42,6 +42,8 @@ const SCHEMA = {
   Config:        ['Clave', 'Valor', 'Descripcion'],
   Acabados:      ['Nombre', 'Unidad', 'Costo', 'Incremento', 'Activo'],
   CorreosPend:   ['ID', 'Para', 'Asunto', 'Html', 'Texto', 'Creado'],
+  OrdenesCompra: ['ID', 'Area', 'Cantidad', 'Unidad', 'Descripcion', 'Precio', 'SubtotalMXN', 'SubtotalUSD', 'FechaOC', 'MesOC', 'ReporteSemana', 'NumeroOrden', 'Proveedor', 'Cotizacion', 'Factura',
+                  'Estatus', 'CondicionComercial', 'FechaFactura', 'TiempoEntrega', 'Clasificacion', 'Origen', 'ClasificadoPor', 'ClasificadoEn'],
   Usuarios:      ['Email', 'Nombre', 'Rol', 'Activo', 'PrefijoCot', 'TipoComision'],
   Clientes:      ['ID', 'Nombre', 'RFC', 'Contacto', 'Telefono', 'Email', 'Comercial', 'DiasCredito', 'FechaAlta', 'Notas',
                   'RazonSocial', 'Domicilio', 'Colonia', 'Ciudad', 'CP', 'Estado', 'Comisiona', 'Origen'],
@@ -135,7 +137,7 @@ const CONFIG_DEFAULTS = [
   ['COM_DIA_PAGO', '15', 'Día del mes en que se pagan las comisiones liquidadas el mes anterior'],
   ['NEG_DISENADORES', 'mario.nepomuceno@bfprint.com.mx,andrea.lozano@bfprint.com.mx', 'Correos (separados por coma) que reciben aviso cuando se sube un archivo de diseño a una negociación'],
 ];
-const SCHEMA_VER = '14';
+const SCHEMA_VER = '15';
 
 
 
@@ -194,7 +196,7 @@ const ACTIONS = {
   savePagoNeg: a_savePagoNeg, negSubirPago: a_negSubirPago, comisiones: a_comisiones, comMover: a_comMover, comCliente: a_comCliente,
   actividades: a_actividades, actDetalle: a_actDetalle, saveAct: a_saveAct, moveAct: a_moveAct, actChecklist: a_actChecklist, delAct: a_delAct,
   actComentar: a_actComentar, actSubir: a_actSubir, actArchivo: a_actArchivo, notifs: a_notifs, notifLeer: a_notifLeer,
-  acabados: a_acabados, saveAcabado: a_saveAcabado, usuarios: a_usuarios, saveUsuario: a_saveUsuario, config: a_config, saveConfig: a_saveConfig,
+  ordenesCompra: a_ordenesCompra, saveOC: a_saveOC, clasificarOC: a_clasificarOC, acabados: a_acabados, saveAcabado: a_saveAcabado, usuarios: a_usuarios, saveUsuario: a_saveUsuario, config: a_config, saveConfig: a_saveConfig,
 };
 
 
@@ -1702,7 +1704,8 @@ function claseAccion(accion, p) {
     case 'saveTarifa': return existe('MaterialOriginal') ? 3 : 2;
     case 'saveSeg': case 'aprobarCot': case 'consumir': case 'agregarCosto': case 'saveFactura': case 'registrarCobro': case 'saveCompra': case 'registrarPago':
     case 'conteo': case 'registrarProduccion': return 2;
-    case 'saveNeg': case 'moveNeg': case 'perdidoNeg': case 'negLigarCot': case 'negComentar': case 'negSubir': case 'negSubirInicio': case 'negSubirParte': case 'negEliminarArchivo': case 'negLigarODP': case 'odpLigarCot': return 2;
+    case 'saveNeg': case 'moveNeg': case 'perdidoNeg': case 'negLigarCot': case 'negComentar': case 'negSubir': case 'negSubirInicio': case 'negSubirParte': case 'negEliminarArchivo': case 'negLigarODP': case 'odpLigarCot': case 'clasificarOC': return 2;
+    case 'saveOC': return existe('ID') ? 3 : 2;
     case 'notifLeer': return 1;
     case 'savePagoNeg': case 'negSubirPago': case 'comMover': case 'comCliente': case 'saveAct': case 'moveAct': case 'actChecklist': case 'delAct': case 'actComentar': case 'actSubir': return 2;
     default: return 3;   // aprobarCot, devolver, anular*, cancelar*, deleteTarifa, saveUsuario, saveConfig...
@@ -2111,8 +2114,106 @@ function importarHistorico(opts) {
   } finally { lock.releaseLock(); }
 }
 
+// ==================== ORDENES DE COMPRA (historico 2026 y nuevas) -> gasto por clasificacion en los Dashboards ====================
+const OC_CLASIF = ['Maquila', 'Insumos OP', 'Consumibles Oficina', 'Renta maquinaria', 'Fletes', 'Equipos y Maquinaria', 'Instalaciones', 'EPP', 'Mantenimiento OP', 'Servicios y mantenimiento gral.'];
+const OC_ESTATUS = ['COMPLETO', 'SIN ENTREGAR', 'CANCELADO'];
+function ocOut_(o) { const c = clean_(o); c.SubtotalMXN = num_(o.SubtotalMXN); c.SubtotalUSD = num_(o.SubtotalUSD); c.Cantidad = num_(o.Cantidad); c.Precio = num_(o.Precio); return c; }
+function a_ordenesCompra(u) {
+  needAny_(u, ['compras', 'cxp', 'cxp_ver', 'fin']);
+  return { rows: read_('OrdenesCompra').map(ocOut_).reverse(), clasif: OC_CLASIF, estatus: OC_ESTATUS, puedeEditar: can_(u, 'compras') };
+}
+function a_saveOC(u, p) {
+  need_(u, 'compras');
+  const cl = str_(p.Clasificacion); if (cl && OC_CLASIF.indexOf(cl) < 0) throw new Error('Clasificación inválida.');
+  const fecha = fecha_(p.FechaOC, 'Fecha de la OC'), cant = num_(p.Cantidad), precio = num_(p.Precio);
+  const sub = str_(p.SubtotalMXN) !== '' ? num_(p.SubtotalMXN) : r2_(cant * precio);
+  const d = { Area: str_(p.Area).toUpperCase(), Cantidad: cant, Unidad: str_(p.Unidad).toUpperCase(), Descripcion: req_(p.Descripcion, 'Descripción').slice(0, 400), Precio: precio, SubtotalMXN: sub,
+              SubtotalUSD: str_(p.SubtotalUSD) === '' ? '' : num_(p.SubtotalUSD), FechaOC: fecha, MesOC: MESES_ES[+fecha.slice(5, 7) - 1], NumeroOrden: str_(p.NumeroOrden), Proveedor: req_(p.Proveedor, 'Proveedor').toUpperCase().slice(0, 150),
+              Cotizacion: str_(p.Cotizacion), Factura: str_(p.Factura), Estatus: str_(p.Estatus) || 'SIN ENTREGAR', CondicionComercial: str_(p.CondicionComercial).toUpperCase(), FechaFactura: fechaOpc_(p.FechaFactura, 'Fecha de factura'),
+              Clasificacion: cl };
+  if (cl) { d.ClasificadoPor = u.email; d.ClasificadoEn = hoy_(); }
+  if (str_(p.ID)) { const o = mustFind_('OrdenesCompra', 'ID', p.ID, 'Orden de compra'); if (str_(o.Clasificacion) !== cl) { d.ClasificadoPor = cl ? u.email : ''; d.ClasificadoEn = cl ? hoy_() : ''; } return ocOut_(update_('OrdenesCompra', o, d)); }
+  if (!d.NumeroOrden) { d.NumeroOrden = String(read_('OrdenesCompra').reduce(function (m, o) { return Math.max(m, num_(o.NumeroOrden)); }, 0) + 1); }
+  d.ID = seq_('SEQ_OC', 'OC-', 5); d.Origen = 'ERP';
+  return ocOut_(insert_('OrdenesCompra', d));
+}
+/** Asigna (o quita) la clasificacion a varias ordenes de una vez: p.ids = [ID...]. Una sola escritura. */
+function a_clasificarOC(u, p) {
+  need_(u, 'compras');
+  const cl = str_(p.Clasificacion); if (cl && OC_CLASIF.indexOf(cl) < 0) throw new Error('Clasificación inválida.');
+  const ids = (p.ids || []).map(str_).filter(Boolean); if (!ids.length) throw new Error('No hay órdenes seleccionadas.');
+  const m = {}, quien = {}, cuando = {}; ids.forEach(function (i) { m[i] = cl; quien[i] = cl ? u.email : ''; cuando[i] = cl ? hoy_() : ''; });
+  const n = impCol_('OrdenesCompra', 'ID', 'Clasificacion', m); impCol_('OrdenesCompra', 'ID', 'ClasificadoPor', quien); impCol_('OrdenesCompra', 'ID', 'ClasificadoEn', cuando);
+  return { cambiadas: n, total: ids.length };
+}
+/** Carga las ~1,200 lineas del Excel de compras (ComprasDatos.gs). Se puede repetir: lo que ya esta cargado (Origen HISTORICO 2026) se salta. */
+function importarCompras() {
+  asegura_(); resetCache_();
+  if (typeof ERP_OC_DATOS === 'undefined') throw new Error('Falta el archivo ComprasDatos.gs en el proyecto.');
+  const lock = LockService.getScriptLock(); lock.waitLock(60000);
+  try {
+    resetCache_();
+    if (read_('OrdenesCompra').some(function (o) { return str_(o.Origen) === 'HISTORICO 2026'; })) return { cargadas: 0, yaEstaban: true };
+    const cols = ERP_OC_COLS, ids = impReserva_('SEQ_OC', 'OC-', 5, ERP_OC_DATOS.length);
+    const filas = ERP_OC_DATOS.map(function (r, i) {
+      const o = { ID: ids[i], Origen: 'HISTORICO 2026', Clasificacion: '' };
+      cols.forEach(function (c, j) { o[c] = r[j]; });
+      return o;
+    });
+    insertMany_('OrdenesCompra', filas);
+    return { cargadas: filas.length, yaEstaban: false };
+  } finally { lock.releaseLock(); }
+}
+const OC_NORM = function (t) { return impNorm_(t); };
+/**
+ * Gasto de compras para los Dashboards (BFp y Direccion). Filtros: desde, hasta (AAAA-MM-DD), proveedor y material (texto contenido).
+ * No cuenta las ordenes CANCELADAS. Devuelve, por clasificacion: gasto, # de ordenes, serie mensual, top 10 por proveedor y por material.
+ */
+function comprasResumen(f) {
+  f = f || {};
+  if (!ss_().getSheetByName(PREF + 'OrdenesCompra')) return { sinHoja: true, clases: [], meses: [], total: { gasto: 0, n: 0, proveedores: 0 }, sinClasificar: { gasto: 0, n: 0, top: [] }, opciones: { proveedores: [] } };
+  const todas = read_('OrdenesCompra').filter(function (o) { return str_(o.Estatus).toUpperCase() !== 'CANCELADO'; });
+  const qp = OC_NORM(f.proveedor), qm = OC_NORM(f.material), de = str_(f.desde).slice(0, 10), ha = str_(f.hasta).slice(0, 10);
+  const provs = {}; todas.forEach(function (o) { if (str_(o.Proveedor)) provs[str_(o.Proveedor)] = 1; });
+  const filas = todas.filter(function (o) {
+    const fe = str_(o.FechaOC).slice(0, 10);
+    if (de && fe < de) return false; if (ha && fe > ha) return false;
+    if (qp && OC_NORM(o.Proveedor).indexOf(qp) < 0) return false;
+    if (qm && OC_NORM(o.Descripcion).indexOf(qm) < 0) return false;
+    return true;
+  });
+  const mesesSet = {}; filas.forEach(function (o) { const k = str_(o.FechaOC).slice(0, 7); if (k) mesesSet[k] = 1; });
+  let meses = Object.keys(mesesSet).sort();
+  if (meses.length) {   // meses seguidos (un mes sin compras aparece en cero)
+    const out = []; let y = +meses[0].slice(0, 4), m = +meses[0].slice(5, 7); const fin = meses[meses.length - 1];
+    while (true) { const k = y + '-' + ('0' + m).slice(-2); out.push(k); if (k >= fin) break; m++; if (m > 12) { m = 1; y++; } }
+    meses = out;
+  }
+  function agg(lista) {
+    const gasto = lista.reduce(function (t, o) { return t + num_(o.SubtotalMXN); }, 0), pm = {}, pv = {}, pmat = {};
+    lista.forEach(function (o) {
+      const k = str_(o.FechaOC).slice(0, 7), v = num_(o.SubtotalMXN); const a = pm[k] || (pm[k] = { gasto: 0, n: 0 }); a.gasto += v; a.n++;
+      const p = str_(o.Proveedor) || '(SIN PROVEEDOR)', b = pv[p] || (pv[p] = { nombre: p, gasto: 0, n: 0 }); b.gasto += v; b.n++;
+      const m = str_(o.Descripcion).toUpperCase() || '(SIN DESCRIPCIÓN)', c = pmat[m] || (pmat[m] = { nombre: m, gasto: 0, n: 0 }); c.gasto += v; c.n++;
+    });
+    const top = function (mp) { return Object.keys(mp).map(function (k) { const x = mp[k]; return { nombre: x.nombre, gasto: r2_(x.gasto), n: x.n }; }).sort(function (a, b) { return b.gasto - a.gasto; }).slice(0, 10); };
+    let acum = 0;
+    const serie = meses.map(function (k) { const a = pm[k] || { gasto: 0, n: 0 }; acum += a.gasto; return { k: k, gasto: r2_(a.gasto), n: a.n, acum: r2_(acum) }; });
+    return { gasto: r2_(gasto), n: lista.length, meses: serie, top: { proveedores: top(pv), materiales: top(pmat) } };
+  }
+  const total = filas.reduce(function (t, o) { return t + num_(o.SubtotalMXN); }, 0);
+  const clases = OC_CLASIF.map(function (nombre) {
+    const a = agg(filas.filter(function (o) { return str_(o.Clasificacion) === nombre; })); a.nombre = nombre; a.pct = total ? r4_(a.gasto / total) : 0; return a;
+  });
+  const sin = agg(filas.filter(function (o) { return !str_(o.Clasificacion) || OC_CLASIF.indexOf(str_(o.Clasificacion)) < 0; }));
+  const provN = {}; filas.forEach(function (o) { provN[str_(o.Proveedor)] = 1; });
+  return { desde: de, hasta: ha, meses: meses, clases: clases, sinClasificar: { gasto: sin.gasto, n: sin.n, pct: total ? r4_(sin.gasto / total) : 0, top: sin.top.proveedores },
+           total: { gasto: r2_(total), n: filas.length, proveedores: Object.keys(provN).length, canceladas: read_('OrdenesCompra').length - todas.length },
+           opciones: { proveedores: Object.keys(provs).sort() } };
+}
+
 // ==================== EJECUCION ====================
-const LECTURAS = { odpsLibres: 1, arranque: 1, version: 1, acabados: 1, usoTarifa: 1, cotCalcular: 1, tarifas: 1, init: 1, lookups: 1, dashboard: 1, clientes: 1, proveedores: 1, materiales: 1, kardex: 1, conteos: 1, compras: 1, compraDetalle: 1,
+const LECTURAS = { ordenesCompra: 1, odpsLibres: 1, arranque: 1, version: 1, acabados: 1, usoTarifa: 1, cotCalcular: 1, tarifas: 1, init: 1, lookups: 1, dashboard: 1, clientes: 1, proveedores: 1, materiales: 1, kardex: 1, conteos: 1, compras: 1, compraDetalle: 1,
   cotizaciones: 1, cotDetalle: 1, seguimiento: 1, odps: 1, odpDetalle: 1, facturas: 1, facturaDetalle: 1, reporteVentas: 1, usuarios: 1, config: 1,
   pdfCot: 1, pdfODP: 1, catalogosProd: 1, produccionODP: 1, negociaciones: 1, negDetalle: 1, negArchivo: 1, notifs: 1, armadoMateriales: 1, armadoCosto: 1, comisiones: 1, actividades: 1, actDetalle: 1, actArchivo: 1 };
 const SIN_CANDADO = { registrarProduccion: 1 };
@@ -3034,7 +3135,7 @@ function clienteDeProspecto(ses, p) {
   return { ID: c.ID, Nombre: c.Nombre, nuevo: true };
 }
 
-return { nivel: nivel, claseAccion: claseAccion, estadoComercial: estadoComercial, clienteDeProspecto: clienteDeProspecto, resumenNegociaciones: resumenNegociaciones, run: run, instalar: instalar, importar: importar, vaciarCache: function () { cacheBump_(); }, importarHistorico: importarHistorico, homologarClientes: homologarClientes, rolDe: rolDe, correoRegistrado: correoRegistrado, resincronizar: resincronizar, esLectura: function (a) { return !!LECTURAS[a]; } };
+return { nivel: nivel, claseAccion: claseAccion, estadoComercial: estadoComercial, clienteDeProspecto: clienteDeProspecto, resumenNegociaciones: resumenNegociaciones, run: run, instalar: instalar, importar: importar, vaciarCache: function () { cacheBump_(); }, comprasResumen: comprasResumen, importarCompras: importarCompras, importarHistorico: importarHistorico, homologarClientes: homologarClientes, rolDe: rolDe, correoRegistrado: correoRegistrado, resincronizar: resincronizar, esLectura: function (a) { return !!LECTURAS[a]; } };
 })();
 
 // ==================== PUNTOS DE ENTRADA (fuera de ERP) ====================
@@ -3078,6 +3179,11 @@ function erpImportarDatos() {
   var msg = ERP.importar();
   try { SpreadsheetApp.getUi().alert('Importación del ERP\n\n' + msg); } catch (e) { /* sin interfaz */ }
   return msg;
+}
+function erpImportarCompras() {
+  var r = ERP.importarCompras(), msg = r.yaEstaban ? 'El histórico de órdenes de compra ya estaba cargado: no se tocó nada.' : 'Se cargaron ' + r.cargadas + ' órdenes de compra (histórico 2026) en la hoja ERP_OrdenesCompra. La columna Clasificacion quedó vacía para llenarla desde el ERP.';
+  try { SpreadsheetApp.getUi().alert('Órdenes de compra', msg, SpreadsheetApp.getUi().ButtonSet.OK); } catch (e) { /* sin interfaz */ }
+  return r;
 }
 function erpVaciarCache() {
   ERP.vaciarCache();
