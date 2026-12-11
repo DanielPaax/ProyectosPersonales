@@ -57,7 +57,7 @@ const SCHEMA = {
   Cotizaciones:  ['Folio', 'Fecha', 'ClienteID', 'Cliente', 'Comercial', 'Descripcion', 'M2', 'Subtotal', 'IVA', 'Total', 'Estatus', 'ODP', 'ProximoSeguimiento', 'Notas',
                   'Proyecto', 'RazonSocial', 'Terminados', 'Descuento', 'TipoProyecto', 'AgenteVentas', 'DescuentoPct', 'Indicaciones', 'NegociacionID'],
   CotDetalle:    ['Folio', 'Linea', 'Descripcion', 'Ancho', 'Alto', 'Cantidad', 'M2', 'PrecioM2', 'PrecioUnit', 'Importe', 'Unidad',
-                  'Impresion', 'TintaBlanca', 'Barniz', 'Acabado1', 'Param1', 'Acabado2', 'Param2', 'Acabado3', 'Param3', 'Detalle', 'CostoMaterial', 'CostoTinta', 'CostoAcabados', 'PrecioManual'],
+                  'Impresion', 'TintaBlanca', 'Barniz', 'Acabado1', 'Param1', 'Acabado2', 'Param2', 'Acabado3', 'Param3', 'Detalle', 'CostoMaterial', 'CostoTinta', 'CostoAcabados', 'PrecioManual', 'MargenVenta'],
   Seguimiento:   ['ID', 'Fecha', 'ClienteID', 'Cliente', 'Cotizacion', 'Comercial', 'Tipo', 'Nota', 'ProximaAccion'],
   ODP:           ['Folio', 'Fecha', 'Cotizacion', 'ClienteID', 'Cliente', 'Comercial', 'Descripcion', 'M2Vendidos', 'PrecioVenta', 'FechaEntrega', 'Estatus',
                   'Facturado', 'CostoMaterial', 'CostoTinta', 'CostoMO', 'CostoMaquila', 'CostoOtros', 'CostoTotal', 'Utilidad', 'Margen',
@@ -137,7 +137,7 @@ const CONFIG_DEFAULTS = [
   ['COM_DIA_PAGO', '15', 'Día del mes en que se pagan las comisiones liquidadas el mes anterior'],
   ['NEG_DISENADORES', 'mario.nepomuceno@bfprint.com.mx,andrea.lozano@bfprint.com.mx', 'Correos (separados por coma) que reciben aviso cuando se sube un archivo de diseño a una negociación'],
 ];
-const SCHEMA_VER = '15';
+const SCHEMA_VER = '16';
 
 
 
@@ -784,6 +784,12 @@ function margenCot_() {
   if (m >= 1) m = m / 100;
   return (m > 0 && m < 0.95) ? m : 0.40;
 }
+/** Margenes de venta que el comercial puede elegir por partida (% sobre el precio). Sin elegir, aplica COT_MARGEN. */
+const MARGENES_COT = [20, 25, 30, 35, 40, 45, 50, 55, 60, 65];
+function margenPartida_(l) {
+  let m = num_(l && l.MargenVenta); if (m > 0 && m < 1) m = m * 100;
+  return MARGENES_COT.indexOf(Math.round(m)) >= 0 ? Math.round(m) / 100 : margenCot_();
+}
 const IMPRESIONES = ['Gran Formato', 'HD', 'UV', 'Sin impresión'];
 function sinAcentos_(t) { return str_(t).toUpperCase().replace(/[ÁÀÄ]/g, 'A').replace(/[ÉÈË]/g, 'E').replace(/[ÍÌÏ]/g, 'I').replace(/[ÓÒÖ]/g, 'O').replace(/[ÚÙÜ]/g, 'U'); }
 /** Que hace un acabado del catalogo ACABADO: por palabra clave del nombre. */
@@ -824,7 +830,7 @@ function a_saveAcabado(u, p) {
   return { rows: read_('Acabados').map(clean_), publicos: acabadosPublicos_() };
 }
 
-/** Calculo de UNA partida. Precio = (material + tinta) / (1 - margen) + acabados (los acabados se suman al precio tal cual, sin margen).
+/** Calculo de UNA partida. Precio = (material + tinta + acabados) / (1 - margen); el margen se elige por partida (MARGENES_COT, por omisión COT_MARGEN).
  *  - material: costo de TARIFAS de la unidad (m2, mtl, lamina, pz) x cantidad base; m2 incluye lo que suman bastilla/bolsa.
  *  - tinta: m2 x tarifa (GF 3.25, HD 15.35, UV 25.35); en UV, tinta blanca x2, barniz a registro x2, ambos x3.
  *  - acabados: costo y unidad de la tabla ERP_Acabados; las bolsas no cuestan pero agregan cm al ancho y al alto (suben los m2).
@@ -856,6 +862,7 @@ function calcPartida_(t, l, cats) {
   const manualPz = mm === 'PZ' && num_(l.PrecioUnit) > 0;
   const manual = manualPz || ((num_(l.PrecioManual) === 1 || /^(SI|SÍ|1|TRUE)$/.test(mm)) && num_(l.PrecioM2) > 0);
   const unidadesOk = {}; UNIDADES_COT.forEach(function (u) { unidadesOk[u] = !!costoUnidad_(t, u, anE, alE); });
+  const mgp = margenPartida_(l);
   let cMat = 0, cTin = 0, cAca = 0, importe, precio, costo = 0;
   const cu = costoUnidad_(t, uni, anE, alE);
   if (cu) {   // costo calculado (con margen) o, si el precio es manual, solo de referencia
@@ -865,7 +872,7 @@ function calcPartida_(t, l, cats) {
     acab.forEach(function (a) {
       cAca += a.unidad === 'manual' ? a.par * m2 : a.unidad === 'ojillo' ? a.costo * a.par * q : a.unidad === 'm2' ? a.costo * m2 : a.unidad === 'ml' ? a.costo * 2 * (anE + alE) * q : a.costo * q;
     });
-    costo = cMat + cTin; if (sobreTotal) costo *= mult;   // material + tinta llevan margen; los acabados se suman al PRECIO tal cual (lo que dice la tabla de costos de acabados)
+    costo = cMat + cTin + cAca; if (sobreTotal) costo *= mult;
   }
   if (manualPz) {
     importe = r2_(num_(l.PrecioUnit) * q); precio = base ? r4_(importe / base) : 0;
@@ -873,12 +880,12 @@ function calcPartida_(t, l, cats) {
     precio = num_(l.PrecioM2); importe = r2_(base * precio);
   } else {
     if (!cu) throw new Error('"' + t.material + '" no tiene costo por ' + uni + ' (NA). Elige otra unidad o captura el precio.');
-    importe = r2_(costo / (1 - margenCot_()) + cAca); precio = base ? r4_(importe / base) : 0;
+    importe = r2_(costo / (1 - mgp)); precio = base ? r4_(importe / base) : 0;
   }
   const det = [imp + (blanca ? ' + tinta blanca' : '') + (barniz ? ' + barniz a registro' : '')].concat(acab.map(function (a) {
     return a.nombre + (a.unidad === 'ojillo' ? ' (' + a.par + ' por pieza)' : a.unidad === 'manual' ? ' ($' + a.par + ' por m²)' : '') + (a.inc > 0 ? ' (+' + a.inc + ' cm al ancho y al alto)' : ''); })).join(' · ');
-  return { margen: margenCot_(), Unidad: uni, unidadesOk: unidadesOk, M2: r4_(m2), Cantidad: q, Precio: precio, Importe: importe, PrecioUnit: manualPz ? r2_(num_(l.PrecioUnit)) : r2_(importe / q), Impresion: imp,
-           TintaBlanca: blanca ? 'SI' : '', Barniz: barniz ? 'SI' : '', acab: acab, Detalle: det + (!manual && !costoDirecto_(t, uni) ? ' · costo por ' + (uni === 'mtl' ? 'metro lineal' : uni === 'pz' ? 'pieza' : uni === 'lamina' ? 'lámina' : uni) + ' calculado desde el costo registrado del material' : ''), CostoMaterial: r2_(cMat), CostoTinta: r2_(cTin), CostoAcabados: r2_(cAca), manual: manual, manualTipo: manualPz ? 'PZ' : manual ? 'SI' : '', costoRef: r2_(costo + cAca) };
+  return { margen: mgp, MargenVenta: Math.round(mgp * 100), Unidad: uni, unidadesOk: unidadesOk, M2: r4_(m2), Cantidad: q, Precio: precio, Importe: importe, PrecioUnit: manualPz ? r2_(num_(l.PrecioUnit)) : r2_(importe / q), Impresion: imp,
+           TintaBlanca: blanca ? 'SI' : '', Barniz: barniz ? 'SI' : '', acab: acab, Detalle: det + (!manual && !costoDirecto_(t, uni) ? ' · costo por ' + (uni === 'mtl' ? 'metro lineal' : uni === 'pz' ? 'pieza' : uni === 'lamina' ? 'lámina' : uni) + ' calculado desde el costo registrado del material' : ''), CostoMaterial: r2_(cMat), CostoTinta: r2_(cTin), CostoAcabados: r2_(cAca), manual: manual, manualTipo: manualPz ? 'PZ' : manual ? 'SI' : '', costoRef: r2_(costo) };
 }
 
 /** Partidas de cotización ya calculadas. MATERIAL = TARIFAS (catalogo unico). */
@@ -892,7 +899,7 @@ function lineasCot_(arr) {
     const t = tars[desc.toUpperCase()];
     if (!t) throw new Error('El material "' + desc + '" no está en el catálogo (hoja TARIFAS). Elígelo de la lista.');
     const r = calcPartida_(t, l, cats), o = { Descripcion: t.material, Ancho: num_(l.Ancho) || '', Alto: num_(l.Alto) || '', Cantidad: r.Cantidad, M2: r.M2, PrecioM2: r.Precio, PrecioUnit: r.PrecioUnit,
-      Importe: r.Importe, Unidad: r.Unidad, Impresion: r.Impresion, TintaBlanca: r.TintaBlanca, Barniz: r.Barniz, Detalle: r.Detalle, CostoMaterial: r.CostoMaterial, CostoTinta: r.CostoTinta, CostoAcabados: r.CostoAcabados, PrecioManual: r.manualTipo };
+      Importe: r.Importe, Unidad: r.Unidad, Impresion: r.Impresion, TintaBlanca: r.TintaBlanca, Barniz: r.Barniz, Detalle: r.Detalle, CostoMaterial: r.CostoMaterial, CostoTinta: r.CostoTinta, CostoAcabados: r.CostoAcabados, PrecioManual: r.manualTipo, MargenVenta: r.MargenVenta };
     r.acab.forEach(function (a, i) { o['Acabado' + (i + 1)] = a.nombre; o['Param' + (i + 1)] = a.par || ''; });
     out.push(o);
   });
@@ -911,7 +918,7 @@ function a_cotCalcular(u, p) {
     if (!t) return { error: 'El material no está en el catálogo (TARIFAS).' };
     try {
       const r = calcPartida_(t, l, cats); bruto += r.Importe;
-      const o = { margen: r.margen, manual: r.manual, manualTipo: r.manualTipo, costoRef: r.costoRef, Unidad: r.Unidad, unidadesOk: r.unidadesOk, M2: r.M2, Precio: r.Precio, PrecioUnit: r.PrecioUnit, Importe: r.Importe, Detalle: r.Detalle };
+      const o = { margen: r.margen, MargenVenta: r.MargenVenta, manual: r.manual, manualTipo: r.manualTipo, costoRef: r.costoRef, Unidad: r.Unidad, unidadesOk: r.unidadesOk, M2: r.M2, Precio: r.Precio, PrecioUnit: r.PrecioUnit, Importe: r.Importe, Detalle: r.Detalle };
       if (vc) { o.CostoMaterial = r.CostoMaterial; o.CostoTinta = r.CostoTinta; o.CostoAcabados = r.CostoAcabados; }
       return o;
     } catch (e) {

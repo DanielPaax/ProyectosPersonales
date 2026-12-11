@@ -177,7 +177,7 @@
 
 <script>
 /* ===================== ERP: utilidades ===================== */
-var ERPUI_BUILD = 'v2026-12-11.1 · acabados sin margen';
+var ERPUI_BUILD = 'v2026-12-12.1 · margen por partida';
 var E = { init: null, lk: null, cat: {}, vista: '', cache: {}, filtro: {} };
 
 /* ---------- rapidez: tiempos por accion, memoria por vista (se muestra lo ultimo visto al instante y se refresca por detras) ---------- */
@@ -504,6 +504,7 @@ function partidaHtml(l, bloq){
   var calc = (Number(l.Ancho) || 0) * (Number(l.Alto) || 0) * (Number(l.Cantidad) || 1);
   var man = l.M2 && Math.abs(Number(l.M2) - calc) > 0.0001 && !(l.Acabado1 || l.Acabado2 || l.Acabado3) ? '1' : '';
   var imp = l.Impresion || 'Gran Formato', uv = imp === 'UV';
+  var mgSel = Math.round(Number(l.MargenVenta) || 100 * (E.init.cfg.COT_MARGEN != null ? Number(E.init.cfg.COT_MARGEN) : 0.4)); if (mgSel > 0 && mgSel < 1) { mgSel = Math.round(mgSel * 100); }
   var ac = [1, 2, 3].map(function(i){
     var n = l['Acabado' + i] || '';
     return '<span class="ac"><select data-c="Acabado' + i + '"><option value="">Acabado ' + i + '</option>' + (E.init.cat.ACABADOS_COT || []).map(function(x){ return '<option' + (x.nombre === n ? ' selected' : '') + '>' + esc(x.nombre) + '</option>'; }).join('') + '</select>' +
@@ -514,11 +515,12 @@ function partidaHtml(l, bloq){
     '<td><input data-c="M2" type="number" step="0.0001" value="' + esc(l.M2 || '') + '" data-man="' + man + '" title="Se calcula solo (ancho × alto × cantidad, con lo que sumen las bolsas); puedes corregirlo"></td>' +
     '<td><select data-c="Unidad" data-u="' + (l.Unidad ? '1' : '') + '">' + un.map(function(u){ return '<option' + (u === (l.Unidad || 'm2') ? ' selected' : '') + '>' + u + '</option>'; }).join('') + '</select></td>' +
     '<td><input data-c="Cantidad" type="number" step="1" value="' + esc(l.Cantidad || 1) + '"></td>' +
-    '<td><input data-c="PrecioM2" type="number" step="0.01" value="' + esc(l.PrecioM2 || '') + '" data-man="' + (l.PrecioManual && l.PrecioManual !== 'PZ' ? '1' : '') + '" title="Precio por la unidad elegida: (material + tinta + acabados) ÷ 0.60. Si lo cambias a mano se usa tal cual."></td>' +
+    '<td><input data-c="PrecioM2" type="number" step="0.01" value="' + esc(l.PrecioM2 || '') + '" data-man="' + (l.PrecioManual && l.PrecioManual !== 'PZ' ? '1' : '') + '" title="Precio por la unidad elegida: (material + tinta + acabados) según el margen elegido. Si lo cambias a mano se usa tal cual."></td>' +
     '<td><input data-c="PrecioUnit" type="number" step="0.01" value="' + esc(l.PrecioUnit || '') + '" data-man="' + (l.PrecioManual === 'PZ' ? '1' : '') + '" title="Precio por pieza (importe ÷ cantidad). Si lo cambias, el importe = precio × cantidad y se ajusta el precio por unidad de medida; el ancho, alto y m² no cambian."></td>' +
     '<td class="n imp">' + $m(l.Importe || 0) + '</td><td style="white-space:nowrap">' + (bloq ? '' : '<button type="button" class="erp-btn chico sec" title="Duplicar partida (copia idéntica debajo)" onclick="cotDup(this)">⧉</button> <button type="button" class="erp-btn chico rojo" title="Quitar partida" onclick="this.closest(\'tbody\').remove();cotRecalc()">×</button>') + '</td></tr>' +
     '<tr class="opc"><td colspan="10"><div class="opts"><span><label>Impresión</label><select data-c="Impresion">' + eOpts(imps, imp, false) + '</select></span>' +
     '<span class="uvx" style="' + (uv ? '' : 'display:none') + '"><label><input type="checkbox" data-c="TintaBlanca"' + (l.TintaBlanca ? ' checked' : '') + '> Tinta blanca</label> <label><input type="checkbox" data-c="Barniz"' + (l.Barniz ? ' checked' : '') + '> Barniz a registro</label></span>' +
+    '<span><label>Margen de venta</label><select data-c="MargenVenta" title="Margen sobre el precio: precio = costo ÷ (1 − margen)">' + [20, 25, 30, 35, 40, 45, 50, 55, 60, 65].concat([20, 25, 30, 35, 40, 45, 50, 55, 60, 65].indexOf(mgSel) < 0 && mgSel > 0 ? [mgSel] : []).sort(function(x, y){ return x - y; }).map(function(m){ return '<option value="' + m + '"' + (m === mgSel ? ' selected' : '') + '>' + m + '%</option>'; }).join('') + '</select></span>' +
     ac + '<span class="det">' + esc(l.Detalle || '') + '</span><span class="perr"></span></div></td></tr></tbody>';
 }
 /* Duplica una partida: copia material, medidas, cantidad, impresion, tinta, acabados (con sus parametros), unidad elegida y precios capturados a mano. */
@@ -535,7 +537,7 @@ function cotDup(btn){
 }
 function leePartida(tb){
   var o = {}, g = function(c){ return tb.querySelector('[data-c=' + c + ']'); };
-  ['Descripcion', 'Ancho', 'Alto', 'Cantidad', 'Impresion', 'Acabado1', 'Param1', 'Acabado2', 'Param2', 'Acabado3', 'Param3'].forEach(function(c){ o[c] = g(c).value; });
+  ['Descripcion', 'Ancho', 'Alto', 'Cantidad', 'Impresion', 'MargenVenta', 'Acabado1', 'Param1', 'Acabado2', 'Param2', 'Acabado3', 'Param3'].forEach(function(c){ o[c] = g(c).value; });
   o.TintaBlanca = g('TintaBlanca').checked ? 'SI' : ''; o.Barniz = g('Barniz').checked ? 'SI' : '';
   if (g('M2').dataset.man) { o.M2 = g('M2').value; }
   if (g('Unidad').dataset.u) { o.Unidad = g('Unidad').value; }
@@ -563,7 +565,7 @@ function cotRecalc(){
         if (x.M2 != null && !g('M2').dataset.man) { g('M2').value = x.M2 || ''; }
         if (x.Precio != null && !g('PrecioM2').dataset.man) { g('PrecioM2').value = x.Precio || ''; }
         if (!g('PrecioUnit').dataset.man) { g('PrecioUnit').value = x.PrecioUnit || ''; }
-        tb.querySelector('.det').innerHTML = esc(x.Detalle || '') + (x.manual ? '  ·  precio capturado a mano (' + (x.manualTipo === 'PZ' ? 'por pieza' : 'por unidad de medida') + (x.costoRef ? '; costo calculado de referencia ' + $m(x.costoRef) : '') + ')  ·  <a href="#" onclick="cotQuitaManual(this);return false">volver al precio calculado</a>' : (x.CostoMaterial != null ? '  ·  costo: material ' + $m(x.CostoMaterial) + ' + tinta ' + $m(x.CostoTinta) + ' = ' + $m(x.CostoMaterial + x.CostoTinta) + ' ÷ ' + (1 - x.margen).toFixed(2) + ' = ' + $m((x.CostoMaterial + x.CostoTinta) / (1 - x.margen)) + (x.CostoAcabados ? ' + acabados ' + $m(x.CostoAcabados) + ' (sin margen)' : '') + ' = ' + $m(x.Importe) : (x.margen ? '  ·  precio = costo ÷ ' + (1 - x.margen).toFixed(2) : '')));
+        tb.querySelector('.det').innerHTML = esc(x.Detalle || '') + (x.manual ? '  ·  precio capturado a mano (' + (x.manualTipo === 'PZ' ? 'por pieza' : 'por unidad de medida') + (x.costoRef ? '; costo calculado de referencia ' + $m(x.costoRef) : '') + ')  ·  <a href="#" onclick="cotQuitaManual(this);return false">volver al precio calculado</a>' : (x.CostoMaterial != null ? '  ·  costo: material ' + $m(x.CostoMaterial) + ' + tinta ' + $m(x.CostoTinta) + ' + acabados ' + $m(x.CostoAcabados) + ' = ' + $m(x.CostoMaterial + x.CostoTinta + x.CostoAcabados) + ' ÷ ' + (1 - x.margen).toFixed(2) + ' = ' + $m(x.Importe) : (x.margen ? '  ·  precio = costo ÷ ' + (1 - x.margen).toFixed(2) : '')));
       });
       tot.style.opacity = '1';
       tot.innerHTML = 'Partidas: ' + $m(r.bruto) + ' · m²: ' + $n(r.m2) + (r.descuento ? '<br>Descuento ' + (document.querySelector('[data-k=DescuentoPct]').value) + '%: -' + $m(r.descuento) : '') + '<br>Subtotal: <b>' + $m(r.subtotal) + '</b> · IVA: ' + $m(r.iva) + ' · Total: <b>' + $m(r.total) + '</b>';
@@ -617,6 +619,7 @@ function cotForm(folio, pre, after){
       ra.addEventListener('change', function(ev){
         var cc = ev.target.getAttribute('data-c'), tb = ev.target.closest('tbody');
         if (cc === 'Unidad') { ev.target.dataset.u = '1'; tb.querySelector('[data-c=PrecioM2]').dataset.man = ''; tb.querySelector('[data-c=PrecioUnit]').dataset.man = ''; }
+        if (cc === 'MargenVenta') { tb.querySelector('[data-c=PrecioM2]').dataset.man = ''; tb.querySelector('[data-c=PrecioUnit]').dataset.man = ''; }   // al cambiar el margen el precio se recalcula
         if (cc === 'Impresion') { tb.querySelector('.uvx').style.display = ev.target.value === 'UV' ? '' : 'none'; }
         if (/^Acabado\d$/.test(cc)) {
           var pi = ev.target.parentNode.querySelector('input');
@@ -2196,9 +2199,9 @@ var CS_PAR = { COT_MARGEN: 'Margen (0.40 = precio = costo ÷ 0.60)', COT_TINTA_G
 function vCostos(m){
   erp('acabados').then(function(d){
     CS.d = d;
-    m.innerHTML = '<h2>Costos de acabados</h2><p class="erp-sub">Lo que se <b>suma al precio</b> de la cotización por cada acabado, tal cual está aquí (no lleva margen: $100 por m² suma $100 por m²). El material y la tinta sí llevan el margen (costo ÷ 0.60). Las <b>bolsas</b> no cuestan, pero agregan centímetros al ancho y al alto de la pieza y por eso suben los m². Los cambios aplican a las cotizaciones que captures o edites desde ahora.</p>' +
+    m.innerHTML = '<h2>Costos de acabados</h2><p class="erp-sub">Lo que suma cada acabado al costo de la cotización (el precio sale de costo ÷ 0.60). Las <b>bolsas</b> no cuestan, pero agregan centímetros al ancho y al alto de la pieza y por eso suben los m². Los cambios aplican a las cotizaciones que captures o edites desde ahora.</p>' +
       '<div class="erp-bar"><span class="sp"></span><button class="erp-btn nar" type="button" onclick="csForm()">+ Agregar acabado</button></div>' +
-      '<div class="erp-scroll"><table class="erp-tabla"><thead><tr><th>Acabado</th><th>Se cobra</th><th class="n">Cargo al precio</th><th class="n">Crece ancho y alto</th><th>Activo</th></tr></thead><tbody>' +
+      '<div class="erp-scroll"><table class="erp-tabla"><thead><tr><th>Acabado</th><th>Se cobra</th><th class="n">Costo</th><th class="n">Crece ancho y alto</th><th>Activo</th></tr></thead><tbody>' +
       d.rows.map(function(a){ return '<tr class="clic" onclick="csForm(\'' + esc(a.Nombre).replace(/'/g, '') + '\')"><td><b>' + esc(a.Nombre) + '</b></td><td>' + esc(CS_UN[a.Unidad] || a.Unidad) + '</td><td class="n">' + $m(a.Costo) + '</td><td class="n">' + (Number(a.Incremento) > 0 ? '+' + a.Incremento + ' cm' : '—') + '</td><td>' + esc(a.Activo) + '</td></tr>'; }).join('') + '</tbody></table></div>' +
       '<div class="erp-card" style="margin-top:16px"><h3>Parámetros del cotizador</h3><p class="erp-sub" style="margin:0 0 8px">Margen y costo de tinta por m². Quedan en la hoja ERP_Config.</p>' +
       d.params.filter(function(p){ return CS_PAR[p.Clave]; }).map(function(p){ return '<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><label style="flex:1;font-size:13px">' + esc(CS_PAR[p.Clave] || p.Descripcion || p.Clave) + '</label><input type="number" step="0.01" id="csP_' + esc(p.Clave) + '" value="' + esc(p.Valor) + '" style="width:110px"><button type="button" class="erp-btn sec chico" onclick="csParam(\'' + esc(p.Clave) + '\')">Guardar</button></div>'; }).join('') + '</div>';
@@ -2212,7 +2215,7 @@ function csForm(nombre){
   var a = nombre ? CS.d.rows.filter(function(x){ return x.Nombre === nombre; })[0] : { Unidad: 'm2', Costo: 0, Incremento: 0, Activo: 'SI' };
   var w = ventana(nombre ? 'Acabado' : 'Agregar acabado', '<div class="erp-form">' + campo('Nombre', 'Nombre del acabado', a.Nombre, 'text', { c2: 1 }) +
     '<div class="c2"><label>Se cobra</label><select data-k="Unidad">' + eOpts(CS.d.unidades.map(function(x){ return { v: x, t: CS_UN[x] || x }; }), a.Unidad, false) + '</select></div>' +
-    campo('Costo', 'Cargo al precio ($ por la unidad elegida)', a.Costo, 'number', { step: '0.01' }) + campo('Incremento', 'Crece el ancho y el alto (cm)', a.Incremento, 'number', { step: '1' }) +
+    campo('Costo', 'Costo ($ por la unidad elegida)', a.Costo, 'number', { step: '0.01' }) + campo('Incremento', 'Crece el ancho y el alto (cm)', a.Incremento, 'number', { step: '1' }) +
     selCampo('Activo', 'Activo (aparece en cotizaciones)', ['SI', 'NO'], a.Activo || 'SI', false) +
     '</div><p class="erp-sub" style="margin-top:8px">Ejemplo: «Crece 50 cm» suma 50 cm al ancho y 50 cm al alto antes de calcular los m². Déjalo en 0 si el acabado no cambia el tamaño.</p>', '<button class="erp-btn" id="csG">Guardar</button>');
   var b = w.el.querySelector('#csG');
