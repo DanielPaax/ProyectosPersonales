@@ -824,7 +824,7 @@ function a_saveAcabado(u, p) {
   return { rows: read_('Acabados').map(clean_), publicos: acabadosPublicos_() };
 }
 
-/** Calculo de UNA partida. Precio = (material + tinta + acabados) / (1 - margen).
+/** Calculo de UNA partida. Precio = (material + tinta) / (1 - margen) + acabados (los acabados se suman al precio tal cual, sin margen).
  *  - material: costo de TARIFAS de la unidad (m2, mtl, lamina, pz) x cantidad base; m2 incluye lo que suman bastilla/bolsa.
  *  - tinta: m2 x tarifa (GF 3.25, HD 15.35, UV 25.35); en UV, tinta blanca x2, barniz a registro x2, ambos x3.
  *  - acabados: costo y unidad de la tabla ERP_Acabados; las bolsas no cuestan pero agregan cm al ancho y al alto (suben los m2).
@@ -865,7 +865,7 @@ function calcPartida_(t, l, cats) {
     acab.forEach(function (a) {
       cAca += a.unidad === 'manual' ? a.par * m2 : a.unidad === 'ojillo' ? a.costo * a.par * q : a.unidad === 'm2' ? a.costo * m2 : a.unidad === 'ml' ? a.costo * 2 * (anE + alE) * q : a.costo * q;
     });
-    costo = cMat + cTin + cAca; if (sobreTotal) costo *= mult;
+    costo = cMat + cTin; if (sobreTotal) costo *= mult;   // material + tinta llevan margen; los acabados se suman al PRECIO tal cual (lo que dice la tabla de costos de acabados)
   }
   if (manualPz) {
     importe = r2_(num_(l.PrecioUnit) * q); precio = base ? r4_(importe / base) : 0;
@@ -873,12 +873,12 @@ function calcPartida_(t, l, cats) {
     precio = num_(l.PrecioM2); importe = r2_(base * precio);
   } else {
     if (!cu) throw new Error('"' + t.material + '" no tiene costo por ' + uni + ' (NA). Elige otra unidad o captura el precio.');
-    importe = r2_(costo / (1 - margenCot_())); precio = base ? r4_(importe / base) : 0;
+    importe = r2_(costo / (1 - margenCot_()) + cAca); precio = base ? r4_(importe / base) : 0;
   }
   const det = [imp + (blanca ? ' + tinta blanca' : '') + (barniz ? ' + barniz a registro' : '')].concat(acab.map(function (a) {
     return a.nombre + (a.unidad === 'ojillo' ? ' (' + a.par + ' por pieza)' : a.unidad === 'manual' ? ' ($' + a.par + ' por m²)' : '') + (a.inc > 0 ? ' (+' + a.inc + ' cm al ancho y al alto)' : ''); })).join(' · ');
   return { margen: margenCot_(), Unidad: uni, unidadesOk: unidadesOk, M2: r4_(m2), Cantidad: q, Precio: precio, Importe: importe, PrecioUnit: manualPz ? r2_(num_(l.PrecioUnit)) : r2_(importe / q), Impresion: imp,
-           TintaBlanca: blanca ? 'SI' : '', Barniz: barniz ? 'SI' : '', acab: acab, Detalle: det + (!manual && !costoDirecto_(t, uni) ? ' · costo por ' + (uni === 'mtl' ? 'metro lineal' : uni === 'pz' ? 'pieza' : uni === 'lamina' ? 'lámina' : uni) + ' calculado desde el costo registrado del material' : ''), CostoMaterial: r2_(cMat), CostoTinta: r2_(cTin), CostoAcabados: r2_(cAca), manual: manual, manualTipo: manualPz ? 'PZ' : manual ? 'SI' : '', costoRef: r2_(costo) };
+           TintaBlanca: blanca ? 'SI' : '', Barniz: barniz ? 'SI' : '', acab: acab, Detalle: det + (!manual && !costoDirecto_(t, uni) ? ' · costo por ' + (uni === 'mtl' ? 'metro lineal' : uni === 'pz' ? 'pieza' : uni === 'lamina' ? 'lámina' : uni) + ' calculado desde el costo registrado del material' : ''), CostoMaterial: r2_(cMat), CostoTinta: r2_(cTin), CostoAcabados: r2_(cAca), manual: manual, manualTipo: manualPz ? 'PZ' : manual ? 'SI' : '', costoRef: r2_(costo + cAca) };
 }
 
 /** Partidas de cotización ya calculadas. MATERIAL = TARIFAS (catalogo unico). */
