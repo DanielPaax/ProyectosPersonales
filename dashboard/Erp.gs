@@ -74,6 +74,8 @@ const SCHEMA = {
                   'FormaPago', 'EstatusPago', 'LiquidadoEn', 'Origen', 'OrigenRef'],
   NegComentarios: ['ID', 'Negociacion', 'Autor', 'AutorNombre', 'Fecha', 'Hora', 'Tipo', 'Texto', 'Menciones'],
   NegArchivos:   ['ID', 'Negociacion', 'ComentarioID', 'Tipo', 'Nombre', 'Mime', 'DriveID', 'Tamano', 'Usuario', 'UsuarioNombre', 'Fecha', 'Hora', 'Etapa'],
+  NegChat:       ['ID', 'Negociacion', 'Autor', 'AutorNombre', 'Fecha', 'Hora', 'Ts', 'Texto', 'Tipo'],
+  NegChatMiembros: ['ID', 'Negociacion', 'Email', 'Nombre', 'InvitadoPor', 'Fecha', 'Visto'],
   Notificaciones: ['ID', 'Fecha', 'Hora', 'Email', 'Titulo', 'Texto', 'Negociacion', 'Leida', 'Ref'],
   Comisiones:    ['Negociacion', 'Estado', 'Usuario', 'Pct', 'Base', 'Monto', 'Mes', 'PagadaEn', 'PagadaPor', 'Nota', 'ActualizadoEn'],
   Actividades:   ['ID', 'Titulo', 'Descripcion', 'Estado', 'Prioridad', 'ResponsableEmail', 'ResponsableNombre', 'Participantes', 'CreadoPor', 'CreadoNombre', 'Fecha', 'Hora', 'Inicio', 'Fin',
@@ -90,7 +92,7 @@ const ROLES_ERP = {
   PRODUCCION: ['dash', 'crm_ver', 'odp', 'odp_ver', 'consumo', 'inv_ver', 'prod', 'neg', 'neg_ver', 'act', 'act_ver', 'com_ver'],
   CONSULTA:   ['dash', 'crm_ver', 'odp_ver', 'neg_ver', 'act', 'act_ver', 'com_ver'],
   ALMACEN:    ['dash', 'crm_ver', 'odp_ver', 'inv', 'inv_ver', 'compras', 'consumo', 'conteo', 'neg_ver', 'act', 'act_ver', 'com_ver'],
-  DISENO:     ['dash', 'crm_ver', 'odp_ver', 'neg', 'neg_ver', 'act', 'act_ver', 'com_ver'],   // pre-prensa: ve cotizaciones y ODP, trabaja las negociaciones (archivos, comentarios, etapas)
+  DISENO:     ['dash', 'crm', 'crm_ver', 'odp_ver', 'cxc_ver', 'neg', 'neg_ver', 'act', 'act_ver', 'com_ver'],   // pre-prensa: todo lo de un comercial (crea y edita cotizaciones y clientes) pero ve las de todos, para preparar los archivos
   FINANZAS:   ['dash', 'fin', 'reportes', 'compras', 'cxp', 'cxp_ver', 'cxc', 'cxc_ver', 'facturas', 'odp_ver', 'inv_ver', 'crm_ver', 'neg_ver', 'act', 'act_ver', 'com_ver'],
 };
 
@@ -137,7 +139,7 @@ const CONFIG_DEFAULTS = [
   ['COM_DIA_PAGO', '15', 'Día del mes en que se pagan las comisiones liquidadas el mes anterior'],
   ['NEG_DISENADORES', 'mario.nepomuceno@bfprint.com.mx,andrea.lozano@bfprint.com.mx', 'Correos (separados por coma) que reciben aviso cuando se sube un archivo de diseño a una negociación'],
 ];
-const SCHEMA_VER = '16';
+const SCHEMA_VER = '17';
 
 
 
@@ -191,7 +193,7 @@ const ACTIONS = {
   facturas: a_facturas, facturaDetalle: a_facturaDetalle, saveFactura: a_saveFactura, cancelarFactura: a_cancelarFactura, registrarCobro: a_registrarCobro,
   reporteVentas: a_reporteVentas, catalogosProd: a_catalogosProd, produccionODP: a_produccionODP, registrarProduccion: a_registrarProduccion,
   negociaciones: a_negociaciones, negDetalle: a_negDetalle, saveNeg: a_saveNeg, moveNeg: a_moveNeg, perdidoNeg: a_perdidoNeg, negLigarCot: a_negLigarCot,
-  negComentar: a_negComentar, negSubir: a_negSubir, negSubirInicio: a_negSubirInicio, negSubirParte: a_negSubirParte, negArchivo: a_negArchivo, odpsLibres: a_odpsLibres, negLigarODP: a_negLigarODP, odpLigarCot: a_odpLigarCot, negEliminarArchivo: a_negEliminarArchivo,
+  negComentar: a_negComentar, negSubir: a_negSubir, negSubirInicio: a_negSubirInicio, negSubirParte: a_negSubirParte, negArchivo: a_negArchivo, odpsLibres: a_odpsLibres, negLigarODP: a_negLigarODP, odpLigarCot: a_odpLigarCot, negEliminarArchivo: a_negEliminarArchivo, negChat: a_negChat, negChatEnviar: a_negChatEnviar, negChatInvitar: a_negChatInvitar, negChatQuitar: a_negChatQuitar,
   armadoMateriales: a_armadoMateriales, armadoCosto: a_armadoCosto,
   savePagoNeg: a_savePagoNeg, negSubirPago: a_negSubirPago, comisiones: a_comisiones, comMover: a_comMover, comCliente: a_comCliente,
   actividades: a_actividades, actDetalle: a_actDetalle, saveAct: a_saveAct, moveAct: a_moveAct, actChecklist: a_actChecklist, delAct: a_delAct,
@@ -1713,6 +1715,7 @@ function claseAccion(accion, p) {
     case 'conteo': case 'registrarProduccion': return 2;
     case 'saveNeg': case 'moveNeg': case 'perdidoNeg': case 'negLigarCot': case 'negComentar': case 'negSubir': case 'negSubirInicio': case 'negSubirParte': case 'negEliminarArchivo': case 'negLigarODP': case 'odpLigarCot': case 'clasificarOC': return 2;
     case 'saveOC': return existe('ID') ? 3 : 2;
+    case 'negChatEnviar': case 'negChatInvitar': case 'negChatQuitar': return 2;
     case 'notifLeer': return 1;
     case 'savePagoNeg': case 'negSubirPago': case 'comMover': case 'comCliente': case 'saveAct': case 'moveAct': case 'actChecklist': case 'delAct': case 'actComentar': case 'actSubir': return 2;
     default: return 3;   // aprobarCot, devolver, anular*, cancelar*, deleteTarifa, saveUsuario, saveConfig...
@@ -2222,7 +2225,7 @@ function comprasResumen(f) {
 // ==================== EJECUCION ====================
 const LECTURAS = { ordenesCompra: 1, odpsLibres: 1, arranque: 1, version: 1, acabados: 1, usoTarifa: 1, cotCalcular: 1, tarifas: 1, init: 1, lookups: 1, dashboard: 1, clientes: 1, proveedores: 1, materiales: 1, kardex: 1, conteos: 1, compras: 1, compraDetalle: 1,
   cotizaciones: 1, cotDetalle: 1, seguimiento: 1, odps: 1, odpDetalle: 1, facturas: 1, facturaDetalle: 1, reporteVentas: 1, usuarios: 1, config: 1,
-  pdfCot: 1, pdfODP: 1, catalogosProd: 1, produccionODP: 1, negociaciones: 1, negDetalle: 1, negArchivo: 1, notifs: 1, armadoMateriales: 1, armadoCosto: 1, comisiones: 1, actividades: 1, actDetalle: 1, actArchivo: 1 };
+  pdfCot: 1, pdfODP: 1, catalogosProd: 1, produccionODP: 1, negociaciones: 1, negChat: 1, negDetalle: 1, negArchivo: 1, notifs: 1, armadoMateriales: 1, armadoCosto: 1, comisiones: 1, actividades: 1, actDetalle: 1, actArchivo: 1 };
 const SIN_CANDADO = { registrarProduccion: 1 };
 
 function run(action, p, ses) {
@@ -2359,10 +2362,11 @@ function negCuenta_(rows) { const c = {}; rows.forEach(function (r) { c[r.Negoci
 function a_negociaciones(u, p) {
   needAny_(u, ['neg', 'neg_ver']);
   const conHist = !!(p && (p.historicas || p.ID));   // las ~cientos de historicas (de VENTAS) solo si se piden: el tablero carga mucho mas rapido
-  const cc = negCuenta_(read_('NegComentarios').filter(function (c) { return c.Tipo !== 'sistema'; })), ca = negCuenta_(read_('NegArchivos'));
+  const cc = negCuenta_(read_('NegComentarios').filter(function (c) { return c.Tipo !== 'sistema'; })), ca = negCuenta_(read_('NegArchivos').filter(function (a) { return a.Tipo === 'diseno'; }));
+  const nuevosChat = chatNoLeidos_(u);
   return { etapas: NEG_ETAPAS, motivos: NEG_MOTIVOS, perdido: NEG_PERDIDO, yo: u.email,
            historicas: read_('Negociaciones').filter(esHistorica_).length, incluyeHistoricas: conHist,
-           rows: read_('Negociaciones').filter(function (n) { return conHist || !esHistorica_(n); }).map(function (n) { return negOut_(n, cc[n.ID], ca[n.ID]); }) };
+           rows: read_('Negociaciones').filter(function (n) { return conHist || !esHistorica_(n); }).map(function (n) { const o = negOut_(n, cc[n.ID], ca[n.ID]); o.chatNuevos = nuevosChat[n.ID] || 0; return o; }) };
 }
 
 function a_negDetalle(u, p) {
@@ -2371,7 +2375,7 @@ function a_negDetalle(u, p) {
   const com = read_('NegComentarios').filter(function (c) { return c.Negociacion === n.ID; }).map(clean_);
   const arch = read_('NegArchivos').filter(function (a) { return a.Negociacion === n.ID; }).map(function (a) { const o = clean_(a); delete o.DriveID; return o; });
   let hist = []; try { hist = JSON.parse(str_(n.Historial) || '[]'); } catch (e) { hist = []; }
-  return { neg: negOut_(n, com.filter(function (c) { return c.Tipo !== 'sistema'; }).length, arch.length), comentarios: com, archivos: arch, historial: hist };
+  return { neg: negOut_(n, com.filter(function (c) { return c.Tipo !== 'sistema'; }).length, arch.filter(function (a) { return a.Tipo === 'diseno'; }).length), comentarios: com, archivos: arch, historial: hist };
 }
 
 function negValida_(p) {
@@ -2704,10 +2708,118 @@ function a_negEliminarArchivo(u, p) {
   if (!puede) throw new Error('Solo quien subió el archivo (' + (str_(a.UsuarioNombre) || str_(a.Usuario)) + '), quien creó la negociación o la administración pueden eliminarlo.');
   try { DriveApp.getFileById(a.DriveID).setTrashed(true); } catch (e) { /* ya no estaba en Drive: se limpia igual el registro */ }
   deleteWhere_('NegArchivos', function (x) { return str_(x.ID) === str_(a.ID); });
-  const quedan = read_('NegArchivos').filter(function (x) { return x.Negociacion === n.ID; }).length;
+  const quedan = read_('NegArchivos').filter(function (x) { return x.Negociacion === n.ID && x.Tipo === 'diseno'; }).length;
   negHist_(n, 'Eliminó el archivo ' + a.Nombre, u); update_('Negociaciones', n);
   negMsgSistema_(u, n, 'Eliminó el archivo «' + a.Nombre + '».');
   return { ID: a.ID, archivos: quedan };
+}
+
+// ==================== CHAT DE LA NEGOCIACION (conversacion en vivo; los comentarios se conservan aparte) ====================
+const CHAT_MAX = 2000;
+function chatId_() { return Utilities.getUuid().slice(0, 8); }
+/** Participan: quien creo la negociacion, su responsable y los usuarios invitados. La administracion y los supervisores pueden entrar a cualquiera. */
+function chatMiembros_(n) {
+  const out = [], vis = {};
+  const add = function (e, rol) { e = str_(e).toLowerCase(); if (!e || vis[e]) return; vis[e] = 1; out.push({ Email: e, Nombre: negNombreDe_(e), Rol: rol }); };
+  add(n.ResponsableEmail, 'responsable'); add(n.CreadoPor, 'creador');
+  read_('NegChatMiembros').forEach(function (m) { if (m.Negociacion === n.ID && str_(m.InvitadoPor) !== 'auto') add(m.Email, 'invitado'); });
+  return out;
+}
+function chatAcceso_(u, n, mi) { return mi.some(function (x) { return x.Email === u.email; }) || can_(u, '*') || esAdminCom_(u.email) || esSupNeg_(u.email); }
+function chatUltimoTs_(negId) {
+  try { const v = CacheService.getScriptCache().get('chatts_' + negId); if (v) return num_(v); } catch (e) { /* nada */ }
+  let mx = 0; read_('NegChat').forEach(function (c) { if (c.Negociacion === negId && num_(c.Ts) > mx) mx = num_(c.Ts); });
+  return mx;
+}
+function chatGuardaTs_(negId, ts) { try { CacheService.getScriptCache().put('chatts_' + negId, String(ts), 21600); } catch (e) { /* nada */ } }
+/** Marca lo leido por quien mira el chat (solo escribe cuando hay mensajes nuevos que mostrar). */
+function chatVisto_(u, n, ts) {
+  const m = read_('NegChatMiembros').filter(function (x) { return x.Negociacion === n.ID && str_(x.Email).toLowerCase() === u.email; })[0];
+  if (m) { if (num_(m.Visto) < ts) update_('NegChatMiembros', m, { Visto: ts }); }
+  else insert_('NegChatMiembros', { ID: 'CH-' + chatId_(), Negociacion: n.ID, Email: u.email, Nombre: u.nombre, InvitadoPor: 'auto', Fecha: hoy_(), Visto: ts });
+}
+/** Mensajes sin leer por negociacion para el usuario (solo las negociaciones donde participa). */
+function chatNoLeidos_(u) {
+  const out = {};
+  try {
+    const msgs = read_('NegChat'); if (!msgs.length) return out;
+    const vistos = {}; read_('NegChatMiembros').forEach(function (m) { if (str_(m.Email).toLowerCase() === u.email) vistos[m.Negociacion] = num_(m.Visto); });
+    const mios = {}; read_('Negociaciones').forEach(function (n) { if (str_(n.ResponsableEmail).toLowerCase() === u.email || str_(n.CreadoPor).toLowerCase() === u.email || vistos[n.ID] !== undefined) mios[n.ID] = 1; });
+    msgs.forEach(function (c) { if (mios[c.Negociacion] && c.Tipo !== 'sistema' && str_(c.Autor).toLowerCase() !== u.email && num_(c.Ts) > (vistos[c.Negociacion] || 0)) out[c.Negociacion] = (out[c.Negociacion] || 0) + 1; });
+  } catch (e) { /* el chat nunca debe tumbar el tablero */ }
+  return out;
+}
+/** Lee el chat. desde = ultimo Ts que ya tiene el navegador: con el mismo Ts respondemos "sin novedad" sin tocar las hojas. */
+function a_negChat(u, p) {
+  needAny_(u, ['neg', 'neg_ver']);
+  const id = str_(p.ID), desde = num_(p.desde);
+  if (desde > 0) { try { if (num_(CacheService.getScriptCache().get('chatts_' + id)) === desde) return { sinNovedad: true, ts: desde }; } catch (e) { /* sigue */ } }
+  const n = mustFind_('Negociaciones', 'ID', id, 'Negociación');
+  const mi = chatMiembros_(n);
+  if (!chatAcceso_(u, n, mi)) return { acceso: false, miembros: mi };
+  const todos = read_('NegChat').filter(function (c) { return c.Negociacion === n.ID; }).sort(function (a, b) { return num_(a.Ts) - num_(b.Ts); });
+  const nuevos = todos.filter(function (c) { return num_(c.Ts) > desde; });
+  const ult = todos.length ? num_(todos[todos.length - 1].Ts) : 0;
+  chatGuardaTs_(n.ID, ult);
+  if (mi.some(function (x) { return x.Email === u.email; }) && (nuevos.length || desde === 0)) chatVisto_(u, n, ult);
+  return { acceso: true, mensajes: (desde === 0 ? nuevos.slice(-200) : nuevos).map(clean_), ts: ult, miembros: mi };
+}
+function a_negChatEnviar(u, p) {
+  needAny_(u, ['neg', 'neg_ver']);
+  const n = mustFind_('Negociaciones', 'ID', p.ID, 'Negociación');
+  const mi = chatMiembros_(n);
+  if (!chatAcceso_(u, n, mi)) throw new Error('No participas en este chat. Pídele a alguien del chat que te invite.');
+  const texto = str_(p.Texto).trim();
+  if (!texto) throw new Error('Escribe un mensaje.');
+  if (texto.length > CHAT_MAX) throw new Error('El mensaje es demasiado largo (máx. ' + CHAT_MAX + ').');
+  const prev = chatUltimoTs_(n.ID), ts = Math.max(Date.now(), prev + 1);
+  const m = insert_('NegChat', { ID: 'CM-' + chatId_(), Negociacion: n.ID, Autor: u.email, AutorNombre: u.nombre, Fecha: hoy_(), Hora: negHora_(), Ts: ts, Texto: texto, Tipo: 'msg' });
+  chatGuardaTs_(n.ID, ts);
+  // avisa en la intranet a los demas solo si el chat llevaba rato callado (15 min), para no llenar de notificaciones
+  if (!prev || ts - prev > 15 * 60000) {
+    negNotifica_(mi.map(function (x) { return x.Email; }), u, 'Mensaje nuevo en el chat de una negociación', u.nombre + ' escribió en «' + n.Nombre + '»:\n' + texto.slice(0, 200), n.ID, true);
+  }
+  return { mensaje: clean_(m), ts: ts };
+}
+function a_negChatInvitar(u, p) {
+  needAny_(u, ['neg', 'neg_ver']);
+  const n = mustFind_('Negociaciones', 'ID', p.ID, 'Negociación');
+  const mi = chatMiembros_(n);
+  if (!chatAcceso_(u, n, mi)) throw new Error('Solo quienes participan en el chat pueden invitar a otras personas.');
+  const us = negUsuarios_(), lista = (Array.isArray(p.Emails) ? p.Emails : str_(p.Emails || p.Email).split(/[,;\s]+/)).map(function (x) { return str_(x).toLowerCase(); }).filter(Boolean);
+  if (!lista.length) throw new Error('Elige a quién invitar.');
+  const nuevos = [];
+  lista.forEach(function (e) {
+    const x = us.filter(function (y) { return y.Email === e; })[0];
+    if (!x) throw new Error('«' + e + '» no es usuario del ERP.');
+    if (mi.some(function (y) { return y.Email === e; }) || nuevos.indexOf(e) >= 0) return;
+    const prev = read_('NegChatMiembros').filter(function (m) { return m.Negociacion === n.ID && str_(m.Email).toLowerCase() === e; })[0];
+    if (prev) update_('NegChatMiembros', prev, { InvitadoPor: u.email, Fecha: hoy_() });
+    else insert_('NegChatMiembros', { ID: 'CH-' + chatId_(), Negociacion: n.ID, Email: e, Nombre: x.Nombre, InvitadoPor: u.email, Fecha: hoy_(), Visto: 0 });
+    nuevos.push(e);
+  });
+  if (nuevos.length) {
+    const ts = Math.max(Date.now(), chatUltimoTs_(n.ID) + 1);
+    insert_('NegChat', { ID: 'CM-' + chatId_(), Negociacion: n.ID, Autor: u.email, AutorNombre: u.nombre, Fecha: hoy_(), Hora: negHora_(), Ts: ts,
+      Texto: u.nombre + ' invitó a ' + nuevos.map(negNombreDe_).join(', ') + ' al chat.', Tipo: 'sistema' });
+    chatGuardaTs_(n.ID, ts);
+    negNotifica_(nuevos, u, 'Te invitaron al chat de una negociación', u.nombre + ' te invitó a conversar en «' + n.Nombre + '» (' + n.Cliente + ').', n.ID);
+  }
+  return { miembros: chatMiembros_(n), invitados: nuevos.length };
+}
+function a_negChatQuitar(u, p) {
+  needAny_(u, ['neg', 'neg_ver']);
+  const n = mustFind_('Negociaciones', 'ID', p.ID, 'Negociación');
+  const e = str_(p.Email).toLowerCase();
+  const m = read_('NegChatMiembros').filter(function (x) { return x.Negociacion === n.ID && str_(x.Email).toLowerCase() === e && str_(x.InvitadoPor) !== 'auto'; })[0];
+  if (!m) throw new Error('Esa persona no fue invitada al chat (es parte de la negociación).');
+  if (!(e === u.email || str_(m.InvitadoPor).toLowerCase() === u.email || str_(n.CreadoPor).toLowerCase() === u.email || can_(u, '*') || esAdminCom_(u.email) || esSupNeg_(u.email))) throw new Error('Solo quien invitó, quien creó la negociación o la administración pueden sacar a alguien del chat.');
+  update_('NegChatMiembros', m, { InvitadoPor: 'auto' });   // conserva su "visto" pero deja de ser invitado
+  const ts = Math.max(Date.now(), chatUltimoTs_(n.ID) + 1);
+  insert_('NegChat', { ID: 'CM-' + chatId_(), Negociacion: n.ID, Autor: u.email, AutorNombre: u.nombre, Fecha: hoy_(), Hora: negHora_(), Ts: ts,
+    Texto: (e === u.email ? u.nombre + ' salió del chat.' : u.nombre + ' sacó a ' + negNombreDe_(e) + ' del chat.'), Tipo: 'sistema' });
+  chatGuardaTs_(n.ID, ts);
+  return { miembros: chatMiembros_(n) };
 }
 
 // ==================== PAGO DE LA NEGOCIACION (alimenta el pago de comisiones) ====================

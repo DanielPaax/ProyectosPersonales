@@ -58,6 +58,15 @@
 .ng-tabs button.on{color:var(--azul); border-bottom-color:var(--naranja)}
 .ng-lista{max-height:330px; overflow:auto; margin-bottom:10px}
 .ng-com{padding:8px 10px; border-radius:10px; background:#F4F7F9; margin-bottom:8px}
+.ng-chat{height:300px; overflow:auto; background:#F4F7F9; border-radius:10px; padding:10px; display:flex; flex-direction:column; gap:6px}
+.ng-msg{max-width:78%; padding:7px 10px; border-radius:12px; background:#fff; border:1px solid var(--linea); align-self:flex-start; white-space:pre-wrap; word-break:break-word}
+.ng-msg.yo{align-self:flex-end; background:#DCEBF7; border-color:#C2DAEE}
+.ng-msg .q{font-size:11px; color:var(--tinta-2); margin-bottom:2px}
+.ng-msg.sis{align-self:center; background:none; border:none; color:var(--tinta-2); font-size:12px; text-align:center; max-width:100%}
+.ng-chip-u{display:inline-flex; align-items:center; gap:4px; background:#EEF2F6; border-radius:14px; padding:2px 9px; font-size:12px; margin:0 4px 4px 0}
+.ng-chip-u button{border:none; background:none; cursor:pointer; color:var(--tinta-2); padding:0 2px; font-size:14px; line-height:1}
+.ng-chatin{display:flex; gap:8px; margin-top:8px; align-items:flex-end} .ng-chatin textarea{flex:1; min-height:44px; max-height:110px}
+.ng-nuevo{background:#E8590C; color:#fff; border-radius:10px; padding:0 6px; font-size:11px; margin-left:4px}
 .ng-com.sis{background:#fff; border:1px dashed var(--linea); color:var(--tinta-2); font-size:12.5px}
 .ng-com .q{font-size:11.5px; color:var(--tinta-2); margin-bottom:3px} .ng-com .x{white-space:pre-wrap; word-break:break-word}
 .ng-men{background:#FFE9D9; color:var(--naranja-d); font-weight:700; border-radius:4px; padding:0 3px}
@@ -177,7 +186,7 @@
 
 <script>
 /* ===================== ERP: utilidades ===================== */
-var ERPUI_BUILD = 'v2026-12-12.1 · margen por partida';
+var ERPUI_BUILD = 'v2026-12-15.1 · chat de negociación';
 var E = { init: null, lk: null, cat: {}, vista: '', cache: {}, filtro: {} };
 
 /* ---------- rapidez: tiempos por accion, memoria por vista (se muestra lo ultimo visto al instante y se refresca por detras) ---------- */
@@ -712,7 +721,7 @@ function ngTarjeta(n, i){
     (hist ? '<span class="ng-chip" title="Cargada de la hoja VENTAS: solo consulta">Histórica</span>' : '') +
     (perd ? '<span class="ng-chip mal">' + esc(n.MotivoPerdido) + '</span>' : '') + '</div>' +
     '<div class="pie"><span title="' + esc(ngNombre(n.ResponsableEmail)) + '"><span class="ng-av">' + esc(ngIni(n.ResponsableEmail)) + '</span> ' + fFecha(n.Fecha) + '</span>' +
-    '<span>' + (n.comentarios ? '💬 ' + n.comentarios + ' ' : '') + (n.archivos ? '📎 ' + n.archivos : '') + fl + '</span></div></div>';
+    '<span>' + (n.chatNuevos ? '<span class="ng-nuevo" title="Mensajes nuevos en el chat">💭 ' + n.chatNuevos + '</span> ' : '') + (n.comentarios ? '💬 ' + n.comentarios + ' ' : '') + (n.archivos ? '📎 ' + n.archivos : '') + fl + '</span></div></div>';
 }
 function ngPinta(){
   var fil = ngFiltradas(), h = '';
@@ -785,12 +794,14 @@ function ngAbre(id, etapa){
     campo('ContactoCargo', 'Cargo', n ? n.ContactoCargo : '') + campo('ContactoNombre', 'Nombre', n ? n.ContactoNombre : '') +
     campo('ContactoTelefono', 'Teléfono', n ? n.ContactoTelefono : '') + campo('ContactoCorreo', 'Correo', n ? n.ContactoCorreo : '', 'email') +
     campo('ContactoCumple', 'Cumpleaños', n ? n.ContactoCumple : '', 'date') + '</div></div>' +
-    '<div><div class="ng-tabs"><button type="button" id="ngTC" class="on" onclick="ngTab(\'c\')">Comentarios <span id="ngNC"></span></button><button type="button" id="ngTA" onclick="ngTab(\'a\')">Archivos diseño <span id="ngNA"></span></button><button type="button" id="ngTH" onclick="ngTab(\'h\')">Historial</button><button type="button" id="ngTP" onclick="ngTab(\'p\')">Pago</button></div>' +
+    '<div><div class="ng-tabs"><button type="button" id="ngTC" class="on" onclick="ngTab(\'c\')">Comentarios <span id="ngNC"></span></button><button type="button" id="ngTK" onclick="ngTab(\'k\')">Chat <span id="ngNK"></span></button><button type="button" id="ngTA" onclick="ngTab(\'a\')">Archivos diseño <span id="ngNA"></span></button><button type="button" id="ngTH" onclick="ngTab(\'h\')">Historial</button><button type="button" id="ngTP" onclick="ngTab(\'p\')">Pago</button></div>' +
     '<div id="ngPC"><div class="ng-lista" id="ngLC"></div><div class="ng-red"><div class="ng-sug" id="ngSug" style="display:none"></div>' +
     '<textarea id="ngTxt" maxlength="3000" placeholder="Escribe un comentario. Usa @ para mencionar a alguien: le llega un correo y una notificación."></textarea>' +
     '<div style="margin-top:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" class="erp-btn" id="ngEnvia" onclick="ngComenta()">Comentar</button>' +
     '<button type="button" class="erp-btn sec" onclick="eq(\'ngCFile\').click()">📎 Adjuntar</button><span id="ngCNom" style="font-size:12px;color:var(--tinta-2)"></span>' +
     '<input type="file" id="ngCFile" style="display:none" onchange="ngCEleg(this)"></div></div></div>' +
+    '<div id="ngPK" style="display:none"><div id="ngKM" style="margin-bottom:6px"></div><div id="ngKInvB" style="display:flex;gap:6px;margin-bottom:8px"></div><div class="ng-chat" id="ngKL"></div>' +
+    '<div class="ng-chatin"><textarea id="ngKTxt" maxlength="2000" placeholder="Escribe un mensaje al chat de esta negociación. Enter envía, Shift+Enter salta de línea."></textarea><button type="button" class="erp-btn" id="ngKEnv" onclick="ngChatEnvia()">Enviar</button></div></div>' +
     '<div id="ngPA" style="display:none"><div class="ng-drop" id="ngDrop" onclick="eq(\'ngDFile\').click()">Arrastra aquí los archivos de diseño o haz clic para elegirlos<br><small>Cualquier archivo, hasta 100 MB. Al subirlo se avisa por correo a diseño.</small></div>' +
     '<input type="file" id="ngDFile" multiple style="display:none" onchange="ngSube(this.files);this.value=\'\'"><div class="ng-lista" id="ngLA"></div></div>' +
     '<div id="ngPH" style="display:none"><div class="ng-lista" id="ngLH"></div></div><div id="ngPP" style="display:none"></div><p class="erp-vacio" id="ngNota" style="display:none">Guarda la negociación para habilitar comentarios y archivos.</p></div></div>',
@@ -835,12 +846,13 @@ function ngAbre(id, etapa){
   ngTab('c'); ngPanel();
   if (n) { ngCargaDetalle(); }
 }
-function ngCerrar(){ if (NG.w) { NG.w.cerrar(); NG.w = null; } NG.cur = null; }
+function ngCerrar(){ ngChatPara(); if (NG.w) { NG.w.cerrar(); NG.w = null; } NG.cur = null; }
 function ngPanel(){
   var hay = !!NG.cur, n = NG.cur;
   eq('ngNota').style.display = hay ? 'none' : '';
-  ['ngPC', 'ngPA', 'ngPH', 'ngPP'].forEach(function(k){ eq(k).style.display = 'none'; });
-  if (hay) { eq({ c: 'ngPC', a: 'ngPA', h: 'ngPH', p: 'ngPP' }[NG.tab]).style.display = ''; if (NG.tab === 'p') { ngPagoPinta(); } }
+  ['ngPC', 'ngPK', 'ngPA', 'ngPH', 'ngPP'].forEach(function(k){ eq(k).style.display = 'none'; });
+  if (hay) { eq({ c: 'ngPC', k: 'ngPK', a: 'ngPA', h: 'ngPH', p: 'ngPP' }[NG.tab]).style.display = ''; if (NG.tab === 'p') { ngPagoPinta(); } if (NG.tab === 'k') { ngChatAbre(); } }
+  var nk = eq('ngNK'); if (nk) { nk.innerHTML = hay && n.chatNuevos && NG.tab !== 'k' ? '<span class="ng-nuevo">' + n.chatNuevos + '</span>' : ''; }
   eq('ngNC').textContent = hay && n.comentarios ? '(' + n.comentarios + ')' : ''; eq('ngNA').textContent = hay && n.archivos ? '(' + n.archivos + ')' : '';
   var bo = eq('ngLigOdp');
   if (bo) { var okO = hay && P('neg') && !n.ODP && n.Etapa !== NG.d.perdido && n.Origen !== 'IMPORTADA'; bo.style.display = okO ? '' : 'none'; bo.onclick = ngLigarOdp; }
@@ -852,7 +864,7 @@ function ngPanel(){
   } else if (hay && n.Cotizacion) { bc.style.display = ''; bc.className = 'erp-btn ver'; bc.textContent = 'Ver cotización ' + n.Cotizacion; bc.onclick = ngCotizar; }
   else { bc.style.display = 'none'; }
 }
-function ngTab(t){ NG.tab = t; ['C', 'A', 'H', 'P'].forEach(function(k){ eq('ngT' + k).className = k.toLowerCase() === t ? 'on' : ''; }); ngPanel(); }
+function ngTab(t){ NG.tab = t; if (t !== 'k') { ngChatPara(); } ['C', 'K', 'A', 'H', 'P'].forEach(function(k){ eq('ngT' + k).className = k.toLowerCase() === t ? 'on' : ''; }); ngPanel(); }
 function ngCargaDetalle(){
   var id = NG.cur.ID;
   eq('ngLC').innerHTML = '<div class="erp-vacio">Cargando…</div>';
@@ -873,15 +885,92 @@ function ngDetPinta(){
   var d = NG.det; if (!d) { return; }
   var lc = eq('ngLC');
   lc.innerHTML = d.comentarios.length ? d.comentarios.map(function(c){
-    return '<div class="ng-com' + (c.Tipo === 'sistema' ? ' sis' : '') + '"><div class="q"><b>' + esc(c.AutorNombre || ngNombre(c.Autor)) + '</b> · ' + ngFH(c.Fecha, c.Hora) + '</div><div class="x">' + ngTexto(c.Texto) + '</div></div>';
+    var adj = d.archivos.filter(function(a){ return a.ComentarioID && a.ComentarioID === c.ID; }).map(function(a){
+      return '<div class="ng-arch" style="margin-top:6px"><div class="dt"><b>📎 ' + esc(a.Nombre) + '</b><small>' + ngTam(a.Tamano) + '</small></div>' + ngBtnsArch(a) + '</div>'; }).join('');
+    return '<div class="ng-com' + (c.Tipo === 'sistema' ? ' sis' : '') + '"><div class="q"><b>' + esc(c.AutorNombre || ngNombre(c.Autor)) + '</b> · ' + ngFH(c.Fecha, c.Hora) + '</div><div class="x">' + ngTexto(c.Texto) + '</div>' + adj + '</div>';
   }).join('') : '<div class="erp-vacio">Aún no hay comentarios.</div>';
   lc.scrollTop = lc.scrollHeight;
-  eq('ngLA').innerHTML = d.archivos.length ? d.archivos.map(function(a){
+  var dis = d.archivos.filter(function(a){ return a.Tipo === 'diseno'; });
+  eq('ngLA').innerHTML = dis.length ? dis.map(function(a){
     return '<div class="ng-arch"><div class="dt"><b>' + esc(a.Nombre) + '</b><small>' + ngTam(a.Tamano) + ' · ' + esc(a.UsuarioNombre || a.Usuario) + ' · ' + ngFH(a.Fecha, a.Hora) + ' · ' +
       (a.Tipo === 'diseno' ? 'diseño' : a.Tipo === 'complemento' ? 'complemento de pago' : a.Tipo === 'comprobante' ? 'comprobante de pago' : 'comentario') + ' · subido en ' + esc(a.Etapa) + '</small></div>' + ngBtnsArch(a) + '</div>';
-  }).join('') : '<div class="erp-vacio">Sin archivos. Se quedan con la negociación en todas las etapas.</div>';
+  }).join('') : '<div class="erp-vacio">Sin archivos de diseño. Los comprobantes de pago están en la pestaña Pago y los adjuntos de comentarios, en cada comentario.</div>';
   eq('ngLH').innerHTML = d.historial.slice().reverse().map(function(x){ return '<div class="ng-com sis">' + esc(x.t) + '<br><small>' + esc(x.n || x.p) + ' · ' + esc(x.f) + '</small></div>'; }).join('') || '<div class="erp-vacio">Sin movimientos.</div>';
   ngPanel();
+}
+
+/* ---------- chat en vivo de la negociacion (consulta cada pocos segundos mientras la pestana esta abierta) ---------- */
+var CHT = { id: '', ts: 0, msgs: [], miembros: [], timer: null, busy: false, acceso: true, n: 0 };
+function ngChatPara(){ if (CHT.timer) { clearInterval(CHT.timer); CHT.timer = null; } }
+function ngChatAbre(){
+  if (!NG.cur) { return; }
+  var id = NG.cur.ID;
+  if (CHT.id !== id) { CHT = { id: id, ts: 0, msgs: [], miembros: [], timer: CHT.timer, busy: false, acceso: true, n: 0 }; }
+  ngChatPinta(); ngChatPoll(true);
+  ngChatPara(); CHT.timer = setInterval(ngChatPoll, 3000);
+  setTimeout(function(){ var t = eq('ngKTxt'); if (t && !t.dataset.ok) { t.dataset.ok = '1'; t.addEventListener('keydown', function(ev){ if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); ngChatEnvia(); } }); } }, 0);
+}
+function ngChatPoll(primera){
+  if (!NG.cur || NG.tab !== 'k' || !eq('ngKL')) { ngChatPara(); return; }
+  if (CHT.busy || (document.hidden && primera !== true)) { return; }
+  var id = CHT.id; CHT.busy = true;
+  erp('negChat', { ID: id, desde: CHT.ts }).then(function(r){
+    CHT.busy = false;
+    if (!NG.cur || NG.cur.ID !== id || NG.tab !== 'k') { return; }
+    if (r.acceso === false) { CHT.acceso = false; CHT.miembros = r.miembros || []; ngChatPinta(); return; }
+    CHT.acceso = true;
+    if (r.miembros) { CHT.miembros = r.miembros; }
+    if (r.sinNovedad) { if (primera === true) { ngChatPinta(); } return; }
+    var nuevos = (r.mensajes || []).filter(function(m){ return !CHT.msgs.some(function(x){ return x.ID === m.ID; }); });
+    CHT.msgs = CHT.msgs.concat(nuevos); CHT.ts = r.ts || CHT.ts;
+    if (NG.cur.chatNuevos) { NG.cur.chatNuevos = 0; var nn = ngBusca(id); if (nn) { nn.chatNuevos = 0; } if (eq('ngTab')) { ngPinta(); } }
+    ngChatPinta();
+  }, function(e){ CHT.busy = false; if (primera === true) { ptToast(e.message); } });
+}
+function ngChatPinta(){
+  var l = eq('ngKL'); if (!l) { return; }
+  var yo = E.init.user.email, bajo = l.scrollHeight - l.scrollTop - l.clientHeight < 60 || !l.dataset.ini;
+  var cuerpo = eq('ngKM'), inv = eq('ngKInvB'), txt = eq('ngKTxt'), env = eq('ngKEnv');
+  var mi = CHT.miembros || [];
+  if (CHT.acceso === false) {
+    cuerpo.innerHTML = ''; inv.innerHTML = '';
+    l.innerHTML = '<div class="erp-vacio" style="margin:auto">No participas en este chat. Pídele a alguien que ya esté en él que te invite.</div>';
+    txt.disabled = true; env.disabled = true; return;
+  }
+  txt.disabled = false; env.disabled = false;
+  cuerpo.innerHTML = '<small style="color:var(--tinta-2)">En este chat:</small> ' + mi.map(function(m){
+    var quita = m.Rol === 'invitado' && (m.Email === yo || P('neg'));
+    return '<span class="ng-chip-u" title="' + esc(m.Email) + ' · ' + esc(m.Rol) + '">' + esc(m.Nombre) + (quita ? '<button type="button" title="Sacar del chat" onclick="ngChatQuita(\'' + esc(m.Email) + '\')">×</button>' : '') + '</span>'; }).join('');
+  var yaEsta = mi.map(function(m){ return m.Email; });
+  var disp = ngUsuarios().filter(function(u){ return yaEsta.indexOf(u.Email) < 0; });
+  inv.innerHTML = disp.length ? '<select id="ngKInv" style="flex:1"><option value="">Invitar a conversar…</option>' + disp.map(function(u){ return '<option value="' + esc(u.Email) + '">' + esc(u.Nombre) + '</option>'; }).join('') + '</select><button type="button" class="erp-btn sec" onclick="ngChatInvita()">Invitar</button>' : '';
+  l.innerHTML = CHT.msgs.length ? CHT.msgs.map(function(m){
+    if (m.Tipo === 'sistema') { return '<div class="ng-msg sis">' + esc(m.Texto) + '</div>'; }
+    var mio = String(m.Autor || '').toLowerCase() === yo;
+    return '<div class="ng-msg' + (mio ? ' yo' : '') + '"><div class="q"><b>' + esc(mio ? 'Tú' : (m.AutorNombre || ngNombre(m.Autor))) + '</b> · ' + ngFH(m.Fecha, m.Hora) + '</div>' + esc(m.Texto) + '</div>';
+  }).join('') : '<div class="erp-vacio" style="margin:auto">Aún no hay mensajes. Escribe el primero o invita a alguien a conversar.</div>';
+  l.dataset.ini = '1'; if (bajo) { l.scrollTop = l.scrollHeight; }
+}
+function ngChatEnvia(){
+  var t = eq('ngKTxt'), b = eq('ngKEnv'), txt = t.value.trim();
+  if (!txt || !NG.cur || b.disabled) { return; }
+  var id = NG.cur.ID; b.disabled = true;
+  erp('negChatEnviar', { ID: id, Texto: txt }).then(function(r){
+    b.disabled = false; t.value = '';
+    if (CHT.id === id && !CHT.msgs.some(function(x){ return x.ID === r.mensaje.ID; })) { CHT.msgs.push(r.mensaje); CHT.ts = Math.max(CHT.ts, r.ts); }
+    var l = eq('ngKL'); if (l) { l.dataset.ini = ''; } ngChatPinta(); t.focus();
+  }, function(e){ b.disabled = false; ptToast(e.message); });
+}
+function ngChatInvita(){
+  var s = eq('ngKInv'); if (!s || !s.value || !NG.cur) { ptToast('Elige a quién invitar.'); return; }
+  var id = NG.cur.ID;
+  erp('negChatInvitar', { ID: id, Emails: [s.value] }).then(function(r){
+    CHT.miembros = r.miembros; ptToast('Invitación enviada: le llega una notificación y un correo.'); ngChatPoll(true);
+  }, function(e){ ptToast(e.message); });
+}
+function ngChatQuita(email){
+  if (!NG.cur || !confirm('¿Sacar a ' + ngNombre(email) + ' del chat?')) { return; }
+  erp('negChatQuitar', { ID: NG.cur.ID, Email: email }).then(function(r){ CHT.miembros = r.miembros; ngChatPoll(true); }, function(e){ ptToast(e.message); });
 }
 /* ---------- archivos de la negociacion: ver, descargar y eliminar ---------- */
 function ngBtnsArch(a){
@@ -1160,7 +1249,7 @@ function ngComenta(){
   }).then(function(r){
     b.disabled = false; tx.value = ''; NG.arch = null; eq('ngCNom').textContent = ''; eq('ngCFile').value = ''; ngSugOculta();
     if (NG.det) { NG.det.comentarios.push(r.comentario); if (r.archivo) { NG.det.archivos.push(r.archivo); } }
-    NG.cur.comentarios = (NG.cur.comentarios || 0) + 1; if (r.archivo) { NG.cur.archivos = (NG.cur.archivos || 0) + 1; }
+    NG.cur.comentarios = (NG.cur.comentarios || 0) + 1;   // el adjunto de un comentario se queda con su comentario: no cuenta como archivo de diseño
     ngDetPinta(); ngPinta();
     if (r.mencionados) { ptToast('Comentario enviado. Se avisó a ' + r.mencionados + ' persona(s) mencionada(s).'); }
   }).catch(function(e){ b.disabled = false; ptToast(e.message); });
@@ -1209,7 +1298,7 @@ function ngPagoSube(tipo, files){
   var id = NG.cur.ID, d = eq('ngPg' + tipo + 'D'), orig = d ? d.innerHTML : '';
   if (d) { d.textContent = 'Subiendo ' + f.name + '…'; }
   ngLee(f).then(function(a){ return erp('negSubirPago', { ID: id, tipo: tipo, archivo: a }); }).then(function(r){
-    if (NG.det && NG.cur && NG.cur.ID === id) { NG.det.archivos.push(r.archivo); NG.cur.archivos = (NG.cur.archivos || 0) + 1; ngDetPinta(); }
+    if (NG.det && NG.cur && NG.cur.ID === id) { NG.det.archivos.push(r.archivo); ngDetPinta(); }   // comprobantes y complementos viven solo en la pestaña Pago
     ptToast((tipo === 'complemento' ? 'Complemento' : 'Comprobante') + ' de pago cargado.');
     if (NG.tab === 'p') { ngPagoPinta(); }
   }, function(e){ ptToast(e.message); if (d) { d.innerHTML = orig; } });
@@ -2179,7 +2268,7 @@ function vUsuarios(m){
       '<div class="erp-bar"><span class="sp"></span><button class="erp-btn nar" type="button" onclick="usrForm()">+ Agregar usuario</button></div>' +
       '<div class="erp-scroll"><table class="erp-tabla"><thead><tr><th>Correo</th><th>Nombre</th><th>Rol</th><th>Activo</th><th>Prefijo cot.</th><th>Comisión</th></tr></thead><tbody>' +
       rows.map(function(u){ return '<tr class="clic" onclick="usrForm(\'' + esc(u.Email) + '\')"><td>' + esc(u.Email) + '</td><td>' + esc(u.Nombre) + '</td><td>' + esc(u.Rol) + '</td><td>' + esc(u.Activo) + '</td><td>' + esc(u.PrefijoCot) + '</td><td>' + esc(CM_TIPO[u.TipoComision] || (u.TipoComision || 'Sin definir')) + '</td></tr>'; }).join('') + '</tbody></table></div>' +
-      '<div class="erp-card" style="margin-top:16px"><h3>Roles</h3><p class="erp-sub" style="margin:0">ADMIN: todo · DISENO: ve cotizaciones y ODP y trabaja las negociaciones (pre-prensa) · COMERCIAL: sus clientes, cotizaciones y ODP · PRODUCCION: ODP, producción y consumo · ALMACEN: inventario y compras · FINANZAS: facturas, cobros, compras y costos · DIRECCION: consulta total · CONSULTA: consulta sin costos.</p></div>';
+      '<div class="erp-card" style="margin-top:16px"><h3>Roles</h3><p class="erp-sub" style="margin:0">ADMIN: todo · DISENO: como un comercial (crea y edita cotizaciones) pero ve las de todos, y trabaja las negociaciones (pre-prensa) · COMERCIAL: sus clientes, cotizaciones y ODP · PRODUCCION: ODP, producción y consumo · ALMACEN: inventario y compras · FINANZAS: facturas, cobros, compras y costos · DIRECCION: consulta total · CONSULTA: consulta sin costos.</p></div>';
   }, function(e){ erpError(m, e); });
 }
 function usrForm(email){
